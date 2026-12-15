@@ -1,0 +1,76 @@
+name: Build & Deploy Mango Home
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-mango-home
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync GitHub & Blog RSS snapshot
+        run: npm run sync-data
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit & Guard Tests
+        run: npm test
+
+      - name: Production Build
+        run: npm run build
+
+      - name: Deploy static assets to tencent-lh
+        if: ${{ secrets.LH_DEPLOY_SSH_KEY != '' && secrets.LH_DEPLOY_HOST != '' }}
+        env:
+          SSH_KEY: ${{ secrets.LH_DEPLOY_SSH_KEY }}
+          SSH_HOST: ${{ secrets.LH_DEPLOY_HOST }}
+          SSH_KNOWN_HOSTS: ${{ secrets.LH_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$SSH_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+          rsync -avz --delete \
+            -e "ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts" \
+            dist/ "deploy@${SSH_HOST}:/var/www/mango-home/"
+
+          ssh -i ~/.ssh/deploy_key -o UserKnownHostsFile=~/.ssh/known_hosts \
+            "deploy@${SSH_HOST}" "sudo /usr/sbin/nginx -t && sudo /usr/bin/systemctl reload nginx"
+
+      - name: Purge Cloudflare edge cache
+        if: ${{ secrets.CF_PURGE_API_TOKEN != '' && secrets.CF_ZONE_ID != '' }}
+        env:
+          CF_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}
+          CF_ZONE: ${{ secrets.CF_ZONE_ID }}
+        run: |
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/purge_cache" \
+            -H "Authorization: Bearer ${CF_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"files":["https://www.mangoqwq.com/","https://www.mangoqwq.com/index.html","https://www.mangoqwq.com/theme-init.js"]}'

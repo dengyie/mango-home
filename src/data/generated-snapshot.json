@@ -1,0 +1,593 @@
+{
+  "syncedAt": "2026-12-15",
+  "github": {
+    "handle": "dengyie",
+    "publicRepos": 51,
+    "followers": 24,
+    "totalStars": 642,
+    "yearlyContributions": 29487,
+    "currentStreak": 199,
+    "bestStreak": 199,
+    "windowDays": 107,
+    "activeDays": 107,
+    "cells": [
+      {
+        "date": "2026-08-31",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-01",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-02",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-03",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-04",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-05",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-06",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-07",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-08",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-09-09",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-09-10",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-11",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-12",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-09-13",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-14",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-15",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-16",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-17",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-18",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-19",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-20",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-21",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-22",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-23",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-24",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-25",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-09-26",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-27",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-28",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-09-29",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-09-30",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-01",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-02",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-03",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-04",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-05",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-06",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-07",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-08",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-09",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-10",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-10-11",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-12",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-13",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-14",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-10-15",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-10-16",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-10-17",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-18",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-19",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-20",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-21",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-22",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-23",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-24",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-25",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-26",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-27",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-28",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-10-29",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-10-30",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-10-31",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-01",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-02",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-03",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-11-04",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-05",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-06",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-07",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-08",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-09",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-10",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-11",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-12",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-13",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-11-14",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-11-15",
+        "level": 4,
+        "note": "活跃等级 4/4"
+      },
+      {
+        "date": "2026-11-16",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-17",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-18",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-19",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-20",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-21",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-22",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-23",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-24",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-25",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-26",
+        "level": 1,
+        "note": "活跃等级 1/4"
+      },
+      {
+        "date": "2026-11-27",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-11-28",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-29",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-11-30",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-01",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-02",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-03",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-12-04",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-05",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-06",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-07",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-08",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-09",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-10",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-11",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-12-12",
+        "level": 3,
+        "note": "活跃等级 3/4"
+      },
+      {
+        "date": "2026-12-13",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-14",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      },
+      {
+        "date": "2026-12-15",
+        "level": 2,
+        "note": "活跃等级 2/4"
+      }
+    ]
+  },
+  "blogPosts": [
+    {
+      "id": "https://share.mangoqwq.com/blog/posts/github-readme-image-cache-busting/",
+      "title": "GitHub README 图片不更新？用文件名版本化绕过缓存",
+      "link": "https://share.mangoqwq.com/blog/posts/github-readme-image-cache-busting/",
+      "summary": "解释 GitHub Camo 与浏览器缓存为什么会让 README 图片长期显示旧版本，并给出稳定的文件名版本化更新流程。",
+      "pubDate": "2026-10-05",
+      "category": "github"
+    },
+    {
+      "id": "https://share.mangoqwq.com/blog/posts/obsidian-dataviewjs-callout-pitfalls/",
+      "title": "Obsidian DataviewJS 为什么不该塞进复杂 Callout",
+      "link": "https://share.mangoqwq.com/blog/posts/obsidian-dataviewjs-callout-pitfalls/",
+      "summary": "从 Markdown 解析、字符串转义和数据视图解耦三个角度，拆解 DataviewJS 嵌套 Callout 时常见的语法错误与稳定写法。",
+      "pubDate": "2026-10-05",
+      "category": "obsidian"
+    },
+    {
+      "id": "https://share.mangoqwq.com/blog/posts/obsidian-doc-governance-tldr-contract/",
+      "title": "把 Obsidian 知识库当作可检索系统：速读契约与安全治理",
+      "link": "https://share.mangoqwq.com/blog/posts/obsidian-doc-governance-tldr-contract/",
+      "summary": "从速读区、canonical 入口、只读扫描器和跨平台约束四个方面，整理一套适合个人知识库长期维护的治理方法。",
+      "pubDate": "2026-10-05",
+      "category": "obsidian"
+    },
+    {
+      "id": "https://share.mangoqwq.com/blog/posts/open-source-automation-framework-selection/",
+      "title": "开源自动化框架怎么选：从浏览器到手机与视觉 Agent",
+      "link": "https://share.mangoqwq.com/blog/posts/open-source-automation-framework-selection/",
+      "summary": "按控制方式、运行端、可观测性和维护成本比较常见开源自动化框架，帮助你从场景而不是星标出发做技术选型。",
+      "pubDate": "2026-10-05",
+      "category": "automation"
+    },
+    {
+      "id": "https://share.mangoqwq.com/blog/posts/ai-daily-2026-08-14/",
+      "title": "AI 日报：Gemini 3.7 Flash、GPT-5.6 Sol 与 Agent 生态的新动向",
+      "link": "https://share.mangoqwq.com/blog/posts/ai-daily-2026-08-14/",
+      "summary": "今日 AI 动态：Gemini 3.7 Flash、GPT-5.6 Sol Ultrafast、Mistral OCR 4.1，以及 Agent 和机器人训练生态的最新进展。",
+      "pubDate": "2026-08-14",
+      "category": "ai"
+    }
+  ]
+}
