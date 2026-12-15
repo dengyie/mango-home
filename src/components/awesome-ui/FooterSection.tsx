@@ -37,7 +37,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
     <footer
       className={`border-t border-[var(--line)] bg-[var(--surface)]/65 mh-glass-chrome ${className}`}
     >
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-8 px-4 py-10 sm:px-8 md:flex-row md:gap-12">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-8 px-4 py-10 sm:px-8 lg:px-10 md:flex-row md:gap-12">
         {(brand || tagline) && (
           <div className="md:w-64 md:shrink-0">
             {brand && (
@@ -102,7 +102,7 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
       </div>
 
       <div className="border-t border-[var(--line)]">
-        <div className="mx-auto flex max-w-[1120px] flex-col items-center justify-between gap-3 px-4 py-4 sm:flex-row sm:px-8">
+        <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-3 px-4 py-4 sm:flex-row sm:px-8 lg:px-10">
           <p className="text-[11px] text-[var(--ink-3)]">
             {copyright || `© ${new Date().getFullYear()} ${brand || ""}`.trim()}
           </p>

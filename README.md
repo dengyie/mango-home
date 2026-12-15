@@ -32,8 +32,8 @@
 
 ## Architecture
 
-- **UI Assembly (`awesome-ui-kit` v3.19.0)**: Composed from hardened single-file React components (`Navbar`, `CommandPalette`, `BentoFeatureGrid`, `SegmentedControl`, `FilterToolbar`, `SpotlightGlareCard`, `LiquidGlass`, `RoadmapTimeline`, `ChangelogFeed`, `HabitStreakGrid`, `LogoCloud`, `SideDrawer`, `FooterSection`, `UiIcon`) and a single-mount dual-mode ambient backdrop (`AmberEmbersBackdrop` + `PointerRipples`).
-- **Interactive Constellation Hero**: Custom Canvas 2D domain orbital map with RAF state-machine synchronization, pointer hit-testing, `prefers-reduced-motion` support, and bidirectional URL `?cat=<domain>` filtering.
+- **UI Assembly (`awesome-ui-kit` v3.19.0)**: Composed from hardened single-file React components (`CommandPalette`, `SegmentedControl`, `SpotlightGlareCard`, `LiquidGlass`, `RoadmapTimeline`, `ChangelogFeed`, `HabitStreakGrid`, `LogoCloud`, `SideDrawer`, `FooterSection`, `UiIcon`) and a single-mount dual-mode ambient backdrop (`AmberEmbersBackdrop` + `PointerRipples`).
+- **Creative Visual & 3D Kinetic Exhibition**: Custom Canvas 2D interactive 3D orbital domain sculpture (`MangoOrbitalSculpture` with sphere/torus/galaxy morphing & inertia drag), full-bleed dual-row `KineticMarquee`, interactive flagship `FlagshipDioramas`, magnetic CTAs (`MagneticButton`), and a live `ScrollChapterRail`.
 - **Zero Fake Metrics**: `scripts/sync-profile-data.mjs` fetches real GitHub repository totals, yearly contributions, 16-week contribution calendar cells, and Little Lighthouse blog RSS entries at build time into `src/data/generated-snapshot.json`.
 - **Strict Build & CSP Discipline**: External synchronous `/theme-init.js` prevents light/dark flash without requiring `unsafe-inline` in `script-src`; zero Tailwind `[#hex]` arbitrary color utilities ensure deterministic Windows/Linux builds.
 

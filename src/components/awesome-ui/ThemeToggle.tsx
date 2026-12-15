@@ -24,7 +24,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   onChange,
   className = "",
 }) => {
-  const [mode, setMode] = useState<ThemeMode>("auto");
+  const [mode, setMode] = useState<ThemeMode>("dark");
 
   const syncDom = useCallback(
     (nextMode: ThemeMode, persist: boolean) => {

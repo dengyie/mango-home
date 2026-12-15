@@ -2,7 +2,7 @@
   try {
     var key = "mango-home-theme";
     var raw = window.localStorage.getItem(key);
-    var mode = raw === "auto" || raw === "light" || raw === "dark" ? raw : "auto";
+    var mode = raw === "auto" || raw === "light" || raw === "dark" ? raw : "dark";
     var prefersDark =
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -14,7 +14,7 @@
     root.classList.toggle("dark", resolved === "dark");
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", resolved === "dark" ? "#0a0a0c" : "#f4ebdc");
+      meta.setAttribute("content", resolved === "dark" ? "#070709" : "#f6efe4");
     }
   } catch (e) {
     // Ignore storage quota or restricted context errors

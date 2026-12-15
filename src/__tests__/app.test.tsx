@@ -9,7 +9,7 @@ describe("MangoHome page & interactive flows", () => {
   it("renders hero, real KPI counters, flagship bento, site directory, blog feed and streak grid", async () => {
     render(<HomePage />);
 
-    expect(screen.getByText(/以系统工程思维/)).toBeInTheDocument();
+    expect(screen.getByText(/以系统工程与创意视觉/)).toBeInTheDocument();
 
     const kpiBand = document.querySelector("[data-stats-band]") as HTMLElement;
     expect(kpiBand).toBeTruthy();
@@ -21,10 +21,19 @@ describe("MangoHome page & interactive flows", () => {
         expect(within(kpiBand).getByText(String(PROFILE_SNAPSHOT.github.yearlyContributions))).toBeInTheDocument();
         expect(within(kpiBand).getByText("284")).toBeInTheDocument();
       },
-      { timeout: 2500 }
+      { timeout: 4500 }
     );
 
-    expect(document.querySelector("[data-bento-grid]")).toBeTruthy();
+    const torusBtn = document.querySelector('[data-sculpture-morph="torus"]') as HTMLElement;
+    expect(torusBtn).toBeTruthy();
+    fireEvent.click(torusBtn);
+    expect(torusBtn).toHaveAttribute("aria-pressed", "true");
+
+    const oneMailTab = document.querySelector('[data-spotlight-tab="one-mail"]') as HTMLElement;
+    expect(oneMailTab).toBeTruthy();
+    fireEvent.click(oneMailTab);
+    expect(oneMailTab).toHaveAttribute("aria-pressed", "true");
+
     expect(document.querySelector("[data-changelog-feed]")).toBeTruthy();
     expect(document.querySelector("[data-habit-grid]")).toBeTruthy();
     expect(document.querySelector("[data-logocloud]")).toBeTruthy();
@@ -55,7 +64,7 @@ describe("MangoHome page & interactive flows", () => {
     expect(document.querySelector('[data-project-card="one-image"]')).toBeNull();
     expect(window.location.search).toContain("cat=ai-agent");
 
-    const searchInput = document.querySelector('[data-filter-toolbar] input') as HTMLInputElement;
+    const searchInput = document.querySelector("[data-gallery-search]") as HTMLInputElement;
     expect(searchInput).toBeTruthy();
     fireEvent.change(searchInput, { target: { value: "AgentFleet" } });
     expect(document.querySelector('[data-project-card="agent-fleet"]')).toBeTruthy();

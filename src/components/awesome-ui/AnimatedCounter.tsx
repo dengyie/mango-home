@@ -72,10 +72,13 @@ export const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
           observer.unobserve(entry.target);
 
           timeoutId = setTimeout(() => {
-            const startTime = performance.now();
+            let startTime: number | null = null;
             const range = target - start;
 
             const tick = (now: number) => {
+              if (startTime === null) {
+                startTime = now;
+              }
               const elapsed = now - startTime;
               const progress = Math.min(1, Math.max(0, elapsed / duration));
               const current = Math.round(start + easeOutCubic(progress) * range);

@@ -4,8 +4,8 @@ export const THEME_EVENT = "mango-home-theme-change";
 export type ThemeMode = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
-const LIGHT_THEME_COLOR = "#f4ebdc";
-const DARK_THEME_COLOR = "#0a0a0c";
+const LIGHT_THEME_COLOR = "#f6efe4";
+const DARK_THEME_COLOR = "#070709";
 
 let systemListenerBound = false;
 
@@ -23,7 +23,7 @@ export function resolveThemeMode(mode: ThemeMode): ResolvedTheme {
 }
 
 export function readSavedThemeMode(storageKey: string = THEME_STORAGE_KEY): ThemeMode {
-  if (typeof window === "undefined") return "auto";
+  if (typeof window === "undefined") return "dark";
   try {
     const raw = window.localStorage.getItem(storageKey);
     if (raw === "auto" || raw === "light" || raw === "dark") {
@@ -32,7 +32,7 @@ export function readSavedThemeMode(storageKey: string = THEME_STORAGE_KEY): Them
   } catch {
     // Ignore storage quota/security errors
   }
-  return "auto";
+  return "dark";
 }
 
 export function applyThemeMode(

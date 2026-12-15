@@ -27,16 +27,17 @@ export default defineConfig({
           ) {
             return 'ambient-backdrop';
           }
-          if (id.includes('/src/components/constellation/')) {
-            return 'hero-constellation';
-          }
           if (
             id.includes('/src/lib/') ||
             id.includes('/src/layout/') ||
             id.includes('/src/components/AppErrorBoundary.') ||
-            id.includes('/src/components/awesome-ui/')
+            id.includes('/src/components/awesome-ui/') ||
+            id.includes('/src/components/creative/ScrollChapterRail.')
           ) {
             return 'app-shared';
+          }
+          if (id.includes('/src/components/creative/')) {
+            return 'creative-visuals';
           }
           return undefined;
         },

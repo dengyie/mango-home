@@ -9,10 +9,10 @@ export interface SiteAmbientBackdropProps {
 }
 
 function readIsDarkTheme(): boolean {
-  if (typeof document === "undefined") return false;
+  if (typeof document === "undefined") return true;
   const root = document.documentElement;
-  if (root.dataset.resolvedTheme === "dark") return true;
   if (root.dataset.resolvedTheme === "light") return false;
+  if (root.dataset.resolvedTheme === "dark") return true;
   return root.classList.contains("dark");
 }
 
@@ -64,18 +64,18 @@ export const SiteAmbientBackdrop: React.FC<SiteAmbientBackdropProps> = ({
   const emberDensity = isDark
     ? isHero
       ? isLowPower
-        ? 42
-        : 60
+        ? 46
+        : 68
       : isLowPower
-        ? 30
-        : 46
+        ? 32
+        : 48
     : isHero
       ? isLowPower
-        ? 38
-        : 56
+        ? 40
+        : 58
       : isLowPower
         ? 28
-        : 42;
+        : 44;
 
   return (
     <div
@@ -85,18 +85,18 @@ export const SiteAmbientBackdrop: React.FC<SiteAmbientBackdropProps> = ({
     >
       <AmberEmbersBackdrop
         className="!absolute inset-0 h-full w-full pointer-events-none"
-        baseColor={isDark ? "#0a0a0c" : "#f4ebdc"}
-        midColor={isDark ? "#1e1a14" : "#ebd9be"}
-        bloomColor={isDark ? "#6c4d32" : "#d49650"}
-        bloomOpacity={isDark ? 0.55 : 0.42}
-        vignetteColor={isDark ? "rgba(0,0,0,0.58)" : "rgba(124,62,18,0.16)"}
-        emberColor={isDark ? "#eab846" : "#d97706"}
-        emberCoreColor={isDark ? undefined : "#fef08a"}
+        baseColor={isDark ? "#070709" : "#f6efe4"}
+        midColor={isDark ? "#1a1510" : "#eedec7"}
+        bloomColor={isDark ? "#7c471b" : "#d99b52"}
+        bloomOpacity={isDark ? 0.58 : 0.44}
+        vignetteColor={isDark ? "rgba(0,0,0,0.62)" : "rgba(124,62,18,0.16)"}
+        emberColor={isDark ? "#fc7800" : "#d97706"}
+        emberCoreColor={isDark ? "#ffe29a" : "#fef08a"}
         emberBlend={isDark ? "lighter" : "source-over"}
         density={emberDensity}
         maxDpr={isLowPower ? 1.0 : 1.25}
         maxFps={isLowPower ? 24 : 32}
-        speed={0.85}
+        speed={0.9}
         interactive
       />
       <PointerRipples
@@ -106,15 +106,15 @@ export const SiteAmbientBackdrop: React.FC<SiteAmbientBackdropProps> = ({
         dyeResolution={isLowPower ? 448 : 640}
         pressureIterations={isLowPower ? 12 : 16}
         maxPixelRatio={isLowPower ? 1.0 : 1.25}
-        opacity={isDark ? (isHero ? 0.44 : 0.3) : isHero ? 0.48 : 0.34}
-        colorIntensity={isDark ? (isHero ? 0.24 : 0.18) : isHero ? 0.34 : 0.26}
-        colorSaturation={isDark ? 0.72 : 0.86}
-        colorValue={isDark ? 1.0 : 0.85}
-        splatRadius={isHero ? 0.23 : 0.2}
-        densityDissipation={isDark ? 2.3 : 2.1}
-        idleMs={isLowPower ? 2200 : 3200}
+        opacity={isDark ? 0.56 : 0.52}
+        colorIntensity={0.36}
+        colorSaturation={isDark ? 0.8 : 0.88}
+        colorValue={isDark ? 1.0 : 0.86}
+        splatRadius={0.26}
+        densityDissipation={isDark ? 1.85 : 1.95}
+        idleMs={isLowPower ? 2200 : 3400}
       />
-      <div className="mh-hero-glow pointer-events-none absolute inset-0 opacity-40 dark:opacity-30" />
+      <div className="mh-hero-glow pointer-events-none absolute inset-0 opacity-45 dark:opacity-35" />
       <div className="mh-ambient-veil pointer-events-none absolute inset-0" />
     </div>
   );
