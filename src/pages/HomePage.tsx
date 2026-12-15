@@ -1,63 +1,53 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  FEATURED_PROJECTS,
-  getProjectById,
+  formatLatLng,
+  getProjectHub,
+  getRegionHub,
   PROJECTS,
+  REGION_HUBS,
   type ProjectItem,
+  type RegionHub,
+  type RegionHubId,
 } from "../data/projects";
 import { TopNav } from "../components/atlas/TopNav";
-import { FeaturedProjectCard } from "../components/atlas/FeaturedProjectCard";
-import { BottomIndexBar } from "../components/atlas/BottomIndexBar";
-import {
-  LeaderLinesOverlay,
-  type LeaderLinesHandle,
-} from "../components/atlas/LeaderLinesOverlay";
+import { InkScrollDecor } from "../components/atlas/InkScrollDecor";
+import { LeftAtlasPanel } from "../components/atlas/LeftAtlasPanel";
+import { RegionWeatherCard } from "../components/atlas/RegionWeatherCard";
+import { AtlasControlDock } from "../components/atlas/AtlasControlDock";
+import { ProjectsMatrixSection } from "../components/atlas/ProjectsMatrixSection";
 import { AllProjectsDrawer } from "../components/atlas/AllProjectsDrawer";
 import { CommandPaletteModal } from "../components/atlas/CommandPaletteModal";
 import { ProjectDetailModal } from "../components/atlas/ProjectDetailModal";
 import { AboutModal } from "../components/atlas/AboutModal";
-import type {
-  GlobeFocusTarget,
-  GlobeFrameSnapshot,
-} from "../components/globe/InkAtlasGlobe";
+import type { LivingFocusTarget } from "../components/globe/LivingAtlasScene";
 
-const InkAtlasGlobe = lazy(() => import("../components/globe/InkAtlasGlobe"));
-
-const DEFAULT_FOCUS = { lat: 24, lng: 102 };
+const LivingAtlasScene = lazy(() => import("../components/globe/LivingAtlasScene"));
 
 export const HomePage: React.FC = () => {
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const cardElsRef = useRef<Record<string, HTMLElement | null>>({});
-  const leaderRef = useRef<LeaderLinesHandle | null>(null);
-  const lastSnapshotRef = useRef<GlobeFrameSnapshot | null>(null);
+  const telemetryRef = useRef<HTMLSpanElement | null>(null);
 
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [activeHubId, setActiveHubId] = useState<RegionHubId>("tokyo");
+  const [hoveredHubId, setHoveredHubId] = useState<RegionHubId | null>(null);
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
+
+  const [focusTarget, setFocusTarget] = useState<LivingFocusTarget | null>(null);
+  const [pulseNonce, setPulseNonce] = useState(0);
+
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [showWeather, setShowWeather] = useState(true);
+  const [showConnections, setShowConnections] = useState(false);
+  const [showInkMist, setShowInkMist] = useState(true);
+
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [focusTarget, setFocusTarget] = useState<GlobeFocusTarget | null>(null);
 
-  const activeId = hoveredId ?? selectedProject?.id ?? null;
-  const activeIdRef = useRef<string | null>(activeId);
-  activeIdRef.current = activeId;
-
-  const leftCards = useMemo(
-    () =>
-      FEATURED_PROJECTS.filter((p) => p.featuredSlot?.startsWith("left")).sort((a, b) =>
-        a.index.localeCompare(b.index)
-      ),
-    []
-  );
-  const rightCards = useMemo(
-    () =>
-      FEATURED_PROJECTS.filter((p) => p.featuredSlot?.startsWith("right")).sort((a, b) =>
-        a.index.localeCompare(b.index)
-      ),
-    []
+  const displayHub = useMemo(
+    () => getRegionHub(hoveredHubId ?? activeHubId),
+    [hoveredHubId, activeHubId]
   );
 
-  // Global Cmd/Ctrl + K shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -69,218 +59,184 @@ export const HomePage: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Re-sync SVG leader lines immediately if hover/active node updates even while resting
-  useEffect(() => {
-    if (!lastSnapshotRef.current) return;
-    leaderRef.current?.update(
-      lastSnapshotRef.current,
-      stageRef.current,
-      cardElsRef.current,
-      FEATURED_PROJECTS,
-      activeId
-    );
-  }, [activeId]);
-
-  const flyToProject = useCallback((project: ProjectItem) => {
+  const flyToCoordinates = useCallback((lat: number, lng: number, pulse = true) => {
     setFocusTarget({
-      lat: project.coordinates.lat,
-      lng: project.coordinates.lng,
+      lat,
+      lng,
       nonce: Date.now() + Math.random(),
     });
+    if (pulse) {
+      setPulseNonce((n) => n + 1);
+    }
   }, []);
 
-  const handleResetAtlas = useCallback(() => {
-    setHoveredId(null);
-    setSelectedProject(null);
-    setFocusTarget({
-      lat: DEFAULT_FOCUS.lat,
-      lng: DEFAULT_FOCUS.lng,
-      nonce: Date.now() + Math.random(),
-    });
-  }, []);
-
-  const handleHoverStart = useCallback(
-    (id: string) => {
-      setHoveredId(id);
-      const proj = getProjectById(id);
-      if (proj) flyToProject(proj);
+  const handleSelectProject = useCallback(
+    (project: ProjectItem) => {
+      setActiveProjectId(project.id);
+      setActiveHubId(project.regionHub);
+      flyToCoordinates(project.coordinates.lat, project.coordinates.lng, true);
+      setSelectedProject(project);
     },
-    [flyToProject]
+    [flyToCoordinates]
   );
 
-  const handleHoverEnd = useCallback(() => {
-    setHoveredId(null);
+  const handleHoverProject = useCallback(
+    (project: ProjectItem | null) => {
+      if (!project) {
+        setActiveProjectId(null);
+        return;
+      }
+      setActiveProjectId(project.id);
+      setActiveHubId(project.regionHub);
+      flyToCoordinates(project.coordinates.lat, project.coordinates.lng, false);
+    },
+    [flyToCoordinates]
+  );
+
+  const handleSelectHub = useCallback(
+    (hub: RegionHub) => {
+      setActiveHubId(hub.id);
+      flyToCoordinates(hub.coordinates.lat, hub.coordinates.lng, true);
+    },
+    [flyToCoordinates]
+  );
+
+  const handleResetAtlas = useCallback(() => {
+    setSelectedProject(null);
+    setActiveProjectId(null);
+    setHoveredHubId(null);
+    setActiveHubId("tokyo");
+    flyToCoordinates(23, 108, true);
+  }, [flyToCoordinates]);
+
+  const handleJumpToProjects = useCallback(() => {
+    const el = document.getElementById("projects");
+    el?.scrollIntoView?.({ behavior: "smooth" });
   }, []);
 
-  const handleFrameProjections = useCallback((snapshot: GlobeFrameSnapshot) => {
-    lastSnapshotRef.current = snapshot;
-    leaderRef.current?.update(
-      snapshot,
-      stageRef.current,
-      cardElsRef.current,
-      FEATURED_PROJECTS,
-      activeIdRef.current
-    );
-  }, []);
+  const handleTelemetryUpdate = useCallback(
+    (lat: number, lng: number, fps: number) => {
+      if (!telemetryRef.current) return;
+      const formatted = formatLatLng({ lat, lng });
+      const parts = formatted.split("  ");
+      const latStr = parts[0] ?? "0.0000° N";
+      const lngStr = parts[1] ?? "0.0000° E";
+      telemetryRef.current.textContent = `LAT: ${latStr}  LNG: ${lngStr}  //  ${fps} FPS  WEBGL`;
+    },
+    []
+  );
 
   return (
-    <div className="relative flex min-h-screen w-full flex-col justify-between overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)] xl:h-screen xl:overflow-hidden">
-      {/* Subtle Rice-Paper Grain Layer */}
-      <div
-        aria-hidden="true"
-        className="atlas-paper-grain pointer-events-none fixed inset-0 z-0"
-      />
+    <div className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)]">
+      {/* Subtle Watercolor Twig & Ginkgo Archival Ornament */}
+      <InkScrollDecor />
 
-      {/* Top Minimalist Header */}
-      <TopNav
-        onResetAtlas={handleResetAtlas}
-        onOpenDrawer={() => setDrawerOpen(true)}
-        onOpenAbout={() => setAboutOpen(true)}
-        onOpenCommandPalette={() => setCmdkOpen(true)}
-      />
-
-      {/* Primary Gallery Exhibition Stage */}
-      <main
-        ref={stageRef}
-        data-atlas-stage
-        className="relative z-10 mx-auto flex w-full max-w-[1480px] flex-1 flex-col justify-center px-5 py-2 sm:px-8 lg:px-10"
+      {/* ── FIRST FOLD: 100vh Living Particle Atlas Exhibition Stage ── */}
+      <section
+        data-living-stage
+        aria-label="Living Particle Atlas Showcase"
+        className="relative flex min-h-screen flex-col justify-between xl:h-screen xl:overflow-hidden"
       >
-        {/* Architectural SVG Leader Lines connecting featured cards to 3D globe coordinates */}
-        <LeaderLinesOverlay ref={leaderRef} />
+        <TopNav
+          onResetAtlas={handleResetAtlas}
+          onJumpToProjects={handleJumpToProjects}
+          onOpenDrawer={() => setDrawerOpen(true)}
+          onOpenAbout={() => setAboutOpen(true)}
+          onOpenCommandPalette={() => setCmdkOpen(true)}
+        />
 
-        {/* Desktop 3-Column Stage (Left Editorial + 01/02, Center WebGL Globe, Right 03/04) */}
-        <div className="relative z-20 grid grid-cols-1 items-center gap-6 xl:h-full xl:grid-cols-[336px_minmax(0,1fr)_336px] xl:gap-4">
-          {/* Left Column: Compact Editorial Headline + Featured Cards 01 & 02 */}
-          <div className="flex flex-col justify-between gap-4 xl:h-full xl:py-3">
-            <section className="space-y-2 pt-1">
-              <p className="font-atlas-mono text-[10px] tracking-[0.06em] text-[var(--atlas-ink-3)]">
-                /* INDEPENDENT DEVELOPMENT, AI ARCHITECTURE &amp; INFRASTRUCTURE */
-              </p>
-              <h1 className="text-4xl leading-[1.02] tracking-tight text-[var(--atlas-ink)] sm:text-[42px]">
-                <span className="font-editorial-serif italic font-normal">DIGITAL</span>{" "}
-                <span className="font-display-sans font-bold tracking-[-0.03em]">
-                  ATLAS
-                </span>
-              </h1>
-              <p className="max-w-xs text-xs leading-relaxed text-[var(--atlas-ink-2)]">
-                Global mapping of {PROJECTS.length} active systems spanning autonomous
-                agent orchestrators, unified LLM gateways, edge mail routers, and
-                distributed mesh tools.
-              </p>
-            </section>
-
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-1 xl:gap-4">
-              {leftCards.map((proj) => (
-                <FeaturedProjectCard
-                  key={proj.id}
-                  project={proj}
-                  isActive={activeId === proj.id}
-                  onHoverStart={handleHoverStart}
-                  onHoverEnd={handleHoverEnd}
-                  onSelect={(p) => {
-                    flyToProject(p);
-                    setSelectedProject(p);
-                  }}
-                  cardRef={(el) => {
-                    cardElsRef.current[proj.id] = el;
-                  }}
+        {/* Primary Stage: Full-Bleed Lazy Sumi-e WebGL Earth Canvas */}
+        <div className="relative mx-auto flex w-full max-w-[1520px] flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-8 lg:px-10 xl:block">
+          <div className="order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] xl:absolute xl:inset-0 xl:order-none xl:h-full">
+            <Suspense
+              fallback={
+                <div
+                  aria-label="Loading Living Particle Atlas"
+                  className="h-72 w-72 rounded-full border border-[var(--atlas-line)]"
                 />
-              ))}
-            </div>
-          </div>
-
-          {/* Center Focal Canvas: Three.js WebGL Sumi-e Ink & Gold Globe (58%-65% viewport height) */}
-          <div className="flex items-center justify-center xl:h-full">
-            <div className="relative flex h-[340px] w-[340px] items-center justify-center sm:h-[460px] sm:w-[460px] xl:h-[62vh] xl:max-h-[660px] xl:min-h-[500px] xl:w-[62vh] xl:max-w-[660px] xl:min-w-[500px]">
-              <Suspense
-                fallback={
-                  <div
-                    aria-label="Loading Digital Atlas globe"
-                    className="h-[88%] w-[88%] rounded-full border border-[var(--atlas-line)]"
-                  />
-                }
-              >
-                <InkAtlasGlobe
-                  projects={PROJECTS}
-                  activeProjectId={hoveredId}
-                  selectedProjectId={selectedProject?.id ?? null}
-                  focusTarget={focusTarget}
-                  onHoverProject={setHoveredId}
-                  onSelectProject={(proj) => {
-                    flyToProject(proj);
-                    setSelectedProject(proj);
-                  }}
-                  onFrameProjections={handleFrameProjections}
-                  className="h-full w-full"
-                />
-              </Suspense>
-            </div>
-          </div>
-
-          {/* Right Column: Featured Cards 03 & 04 staggered asymmetrically */}
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:flex xl:h-full xl:flex-col xl:justify-around xl:gap-6 xl:py-6">
-            {rightCards.map((proj) => (
-              <FeaturedProjectCard
-                key={proj.id}
-                project={proj}
-                isActive={activeId === proj.id}
-                onHoverStart={handleHoverStart}
-                onHoverEnd={handleHoverEnd}
-                onSelect={(p) => {
-                  flyToProject(p);
-                  setSelectedProject(p);
-                }}
-                cardRef={(el) => {
-                  cardElsRef.current[proj.id] = el;
-                }}
+              }
+            >
+              <LivingAtlasScene
+                projects={PROJECTS}
+                regionHubs={REGION_HUBS}
+                activeHubId={hoveredHubId ?? activeHubId}
+                activeProjectId={activeProjectId}
+                focusTarget={focusTarget}
+                autoRotate={autoRotate}
+                showWeather={showWeather}
+                showConnections={showConnections}
+                showInkMist={showInkMist}
+                pulseNonce={pulseNonce}
+                onSelectHub={handleSelectHub}
+                onHoverHub={setHoveredHubId}
+                onTelemetryUpdate={handleTelemetryUpdate}
+                className="h-full w-full"
               />
-            ))}
+            </Suspense>
+          </div>
+
+          <div className="order-1 xl:pointer-events-auto xl:absolute xl:top-3 xl:left-10 xl:z-20">
+            <LeftAtlasPanel
+              activeProjectId={activeProjectId ?? selectedProject?.id ?? null}
+              onHoverProject={handleHoverProject}
+              onSelectProject={handleSelectProject}
+            />
+          </div>
+
+          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[18%] xl:right-10 xl:z-20">
+            <RegionWeatherCard
+              hub={displayHub}
+              onSelectProject={handleSelectProject}
+              onOpenArchive={() => setDrawerOpen(true)}
+            />
           </div>
         </div>
-      </main>
 
-      {/* Bottom Extended Index Bar & Archival Colophon */}
-      <BottomIndexBar
-        activeProjectId={activeId}
-        onHoverProject={(proj) => {
-          if (!proj) {
-            setHoveredId(null);
-            return;
-          }
-          setHoveredId(proj.id);
-          flyToProject(proj);
+        <AtlasControlDock
+          autoRotate={autoRotate}
+          showWeather={showWeather}
+          showConnections={showConnections}
+          showInkMist={showInkMist}
+          onSetAutoRotate={setAutoRotate}
+          onToggleWeather={() => setShowWeather((v) => !v)}
+          onToggleConnections={() => setShowConnections((v) => !v)}
+          onToggleInkMist={() => setShowInkMist((v) => !v)}
+          onExploreAll={() => setDrawerOpen(true)}
+          onResetAtlas={handleResetAtlas}
+          telemetryRef={telemetryRef}
+        />
+      </section>
+
+      {/* ── BELOW-THE-FOLD: Clean Scrollable Project Matrix ── */}
+      <ProjectsMatrixSection
+        onLocateAndInspect={(proj) => {
+          const hub = getProjectHub(proj);
+          setActiveHubId(hub.id);
+          handleSelectProject(proj);
+          window.scrollTo?.({ top: 0, behavior: "smooth" });
         }}
-        onSelectProject={(proj) => {
-          flyToProject(proj);
-          setSelectedProject(proj);
-        }}
-        onOpenDrawer={() => setDrawerOpen(true)}
       />
 
-      {/* Overlays */}
       <AllProjectsDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        onLocateProject={flyToProject}
-        onSelectProject={setSelectedProject}
+        onLocateProject={(proj) => {
+          setActiveHubId(proj.regionHub);
+          flyToCoordinates(proj.coordinates.lat, proj.coordinates.lng, true);
+        }}
+        onSelectProject={handleSelectProject}
       />
 
       <CommandPaletteModal
         open={cmdkOpen}
         onClose={() => setCmdkOpen(false)}
-        onPickProject={(proj) => {
-          flyToProject(proj);
-          setSelectedProject(proj);
-        }}
+        onPickProject={handleSelectProject}
       />
 
       <ProjectDetailModal
         project={selectedProject}
         onClose={() => setSelectedProject(null)}
-        onSelectLinkedProject={(node) => {
-          flyToProject(node);
-          setSelectedProject(node);
-        }}
+        onSelectLinkedProject={handleSelectProject}
       />
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />

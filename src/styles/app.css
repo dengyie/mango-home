@@ -3,42 +3,43 @@
 :root {
   color-scheme: light;
 
-  /* Warm Rice-Paper Gallery Palette */
-  --atlas-bg: #f4f2ee;
+  /* Warm Rice-Paper Gallery Palette (#F5F3EF) */
+  --atlas-bg: #f5f3ef;
   --atlas-bg-elevated: #faf8f4;
-  --atlas-surface: rgba(255, 253, 249, 0.80);
-  --atlas-surface-hover: rgba(255, 254, 251, 0.92);
+  --atlas-surface: rgba(255, 253, 249, 0.78);
+  --atlas-surface-hover: rgba(255, 254, 251, 0.94);
   --atlas-surface-solid: #fdfbf7;
 
-  /* Sumi-e Ink & Archival Grays */
+  /* Sumi-e Monochrome Ink & Archival Grays */
   --atlas-ink: #141414;
-  --atlas-ink-2: #4a4742;
-  --atlas-ink-3: #6e6a63;
-  --atlas-ink-4: #9a948b;
+  --atlas-ink-2: #4b4843;
+  --atlas-ink-3: #76726b;
+  --atlas-ink-4: #a39e96;
 
-  /* Architectural Hairlines */
-  --atlas-line: rgba(20, 20, 20, 0.11);
-  --atlas-line-strong: rgba(20, 20, 20, 0.24);
-  --atlas-line-faint: rgba(20, 20, 20, 0.06);
+  /* Subtle Hairlines */
+  --atlas-line: rgba(20, 20, 20, 0.1);
+  --atlas-line-strong: rgba(20, 20, 20, 0.22);
+  --atlas-line-faint: rgba(20, 20, 20, 0.055);
 
-  /* Champagne Gold, Vermilion Seal, Cobalt Pin */
-  --atlas-gold: #b8925a;
-  --atlas-gold-deep: #8f6c38;
-  --atlas-gold-wash: rgba(184, 146, 90, 0.14);
-
+  /* Restrained Regional Coordinate Anchors + Warm Amber Cat Highlight */
   --atlas-vermilion: #c93b2b;
-  --atlas-vermilion-wash: rgba(201, 59, 43, 0.11);
+  --atlas-vermilion-wash: rgba(201, 59, 43, 0.12);
 
-  --atlas-cobalt: #1e40af;
-  --atlas-cobalt-wash: rgba(30, 64, 175, 0.11);
+  --atlas-cobalt: #2554c7;
+  --atlas-cobalt-wash: rgba(37, 84, 199, 0.12);
 
-  /* Diffused Gallery Elevations */
+  --atlas-amber: #c98a3a;
+  --atlas-gold: #c98a3a;
+  --atlas-gold-deep: #8c5c20;
+  --atlas-gold-wash: rgba(201, 138, 58, 0.13);
+
+  /* Soft Museum Glass Elevations */
   --atlas-shadow:
-    0 18px 42px -26px rgba(20, 20, 20, 0.16),
-    0 2px 8px -2px rgba(20, 20, 20, 0.05);
+    0 18px 40px -24px rgba(20, 20, 20, 0.14),
+    0 2px 8px -2px rgba(20, 20, 20, 0.04);
   --atlas-shadow-hover:
-    0 24px 54px -22px rgba(20, 20, 20, 0.22),
-    0 4px 16px -4px rgba(184, 146, 90, 0.2);
+    0 24px 52px -20px rgba(20, 20, 20, 0.2),
+    0 4px 14px -4px rgba(20, 20, 20, 0.06);
 
   /* Semantic fallbacks for AppErrorBoundary */
   --paper-solid: var(--atlas-bg-elevated);
@@ -103,17 +104,19 @@ body {
     monospace;
 }
 
-/* Subtle Rice-Paper Organic Grain Overlay */
-.atlas-paper-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
-  opacity: 0.036;
+/* Warm Rice Paper + Restrained Micro Dot Grid + Subtle Paper Fiber Texture */
+.atlas-rice-paper {
+  background-image:
+    radial-gradient(rgba(20, 20, 20, 0.06) 0.9px, transparent 0.9px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  background-size: 24px 24px, 220px 220px;
 }
 
-/* Museum Glass Placard Card */
+/* Museum Glass Panel Surface */
 .atlas-card {
   background-color: var(--atlas-surface);
-  backdrop-filter: blur(12px) saturate(135%);
-  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid var(--atlas-line);
   box-shadow: var(--atlas-shadow);
   transition:
@@ -131,11 +134,6 @@ body {
   box-shadow: var(--atlas-shadow-hover);
 }
 
-.atlas-card-active {
-  border-color: var(--atlas-gold);
-}
-
-/* Clean Horizontal Index Strip without Chrome Scrollbar */
 .atlas-scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

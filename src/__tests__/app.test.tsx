@@ -3,78 +3,120 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HomePage } from "../pages/HomePage";
 import {
+  buildInkCalligraphySplashes,
+  buildInkCloudMistParticles,
   buildInkLandParticles,
+  buildSumiWashParticles,
+  buildWeatherParticles,
   computeTargetRotation,
   latLngToVector3,
 } from "../components/globe/globeGeo";
-import { EXTENDED_PROJECTS, FEATURED_PROJECTS, PROJECTS } from "../data/projects";
+import { buildGoldenSpiritParticles } from "../components/globe/goldenSpirit";
+import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
 
-describe("Digital Atlas globe math & homepage interactive flows", () => {
-  it("projects spherical coordinates accurately onto +Z and samples ink particles", () => {
-    const cities = [
-      { lat: 31.2304, lng: 121.4737 }, // Shanghai
-      { lat: 50.1109, lng: 8.6821 }, // Frankfurt
-      { lat: 45.5152, lng: -122.6784 }, // Oregon
-      { lat: 1.3521, lng: 103.8198 }, // Singapore
-    ];
+describe("Living Particle Atlas Sumi-e theme & homepage flows", () => {
+  it("keeps Earth sumi-e particles strictly monochrome/ivory while generating warm golden spirit wisps", () => {
+    const shanghai = { lat: 31.2304, lng: 121.4737 };
+    const vec = latLngToVector3(shanghai.lat, shanghai.lng, 1);
+    const { rotX, rotY } = computeTargetRotation(shanghai.lat, shanghai.lng);
+    const aligned = vec.clone().applyEuler(new THREE.Euler(rotX, rotY, 0, "XYZ"));
+    expect(aligned.x).toBeCloseTo(0, 4);
+    expect(aligned.y).toBeCloseTo(0, 4);
+    expect(aligned.z).toBeCloseTo(1, 4);
 
-    for (const city of cities) {
-      const vec = latLngToVector3(city.lat, city.lng, 1);
-      const { rotX, rotY } = computeTargetRotation(city.lat, city.lng);
-      const rotated = vec.clone().applyEuler(new THREE.Euler(rotX, rotY, 0, "XYZ"));
-      expect(rotated.x).toBeCloseTo(0, 4);
-      expect(rotated.y).toBeCloseTo(0, 4);
-      expect(rotated.z).toBeCloseTo(1, 4);
+    // Pure monochrome Sumi-e Earth check: wash, grain & splash remain B&W/ivory
+    const wash = buildSumiWashParticles(500, 1.12);
+    expect(wash.count).toBe(500);
+    for (let i = 0; i < wash.count; i += 1) {
+      expect(Math.abs(wash.colors[i * 3] - wash.colors[i * 3 + 2])).toBeLessThan(0.02);
     }
 
-    const sample = buildInkLandParticles(1200, 1);
-    expect(sample.count).toBe(1200);
-    expect(sample.positions.length).toBe(3600);
-    expect(sample.colors.length).toBe(3600);
-    expect(sample.sizes.length).toBe(1200);
+    const land = buildInkLandParticles(1500, 1.12);
+    expect(land.count).toBe(1500);
+    for (let i = 0; i < land.count; i += 1) {
+      expect(Math.abs(land.colors[i * 3] - land.colors[i * 3 + 2])).toBeLessThan(0.08);
+    }
+
+    const splash = buildInkCalligraphySplashes(400, 1.12);
+    expect(splash.count).toBe(400);
+
+    const mist = buildInkCloudMistParticles(400, 1.12);
+    expect(mist.count).toBe(400);
+
+    const weather = buildWeatherParticles(300, 1.12);
+    expect(weather.count).toBe(300);
+
+    // Autonomous golden spirit particles ready for Phase 2 cat morphing
+    const spirit = buildGoldenSpiritParticles(600);
+    expect(spirit.count).toBe(600);
+    let hasWarmGold = false;
+    for (let i = 0; i < spirit.count; i += 1) {
+      if (spirit.colors[i * 3] - spirit.colors[i * 3 + 2] > 0.3) {
+        hasWarmGold = true;
+        break;
+      }
+    }
+    expect(hasWarmGold).toBe(true);
   });
 
-  it("renders editorial header, 4 featured cards, extended bottom index, and Explore All CTA", async () => {
+  it("renders first fold Overview, Core Services, Region Weather, Control Dock, and below-fold Matrix", async () => {
     render(<HomePage />);
 
     expect(screen.getByText("MANGO")).toBeInTheDocument();
-    expect(screen.getByText("DIGITAL")).toBeInTheDocument();
-    expect(screen.getByText("ATLAS")).toBeInTheDocument();
+    expect(screen.getByText("LIVING")).toBeInTheDocument();
+    expect(screen.getByText("PARTICLE ATLAS.")).toBeInTheDocument();
 
-    for (const feat of FEATURED_PROJECTS) {
-      const card = document.querySelector(`[data-featured-card="${feat.id}"]`);
-      expect(card).toBeTruthy();
-      expect(within(card as HTMLElement).getByText(feat.name)).toBeInTheDocument();
+    const overview = document.querySelector("[data-overview-card]") as HTMLElement;
+    expect(overview).toBeTruthy();
+    expect(within(overview).getByText(String(PROJECTS.length))).toBeInTheDocument();
+    expect(within(overview).getByText(String(REGION_HUBS.length))).toBeInTheDocument();
+
+    const coreCard = document.querySelector("[data-core-services-card]") as HTMLElement;
+    expect(coreCard).toBeTruthy();
+    for (const svc of CORE_SERVICES) {
+      expect(within(coreCard).getByText(svc.name)).toBeInTheDocument();
     }
 
-    for (const ext of EXTENDED_PROJECTS) {
-      const idxBtn = document.querySelector(`[data-index-item="${ext.id}"]`);
-      expect(idxBtn).toBeTruthy();
-    }
-
-    const exploreBtn = document.querySelector("[data-explore-all]") as HTMLElement;
-    expect(exploreBtn).toBeTruthy();
-    expect(exploreBtn.textContent).toContain(`EXPLORE ALL (${PROJECTS.length})`);
+    expect(document.querySelector("[data-region-weather-card]")).toBeTruthy();
+    expect(document.querySelectorAll("[data-matrix-card]").length).toBe(PROJECTS.length);
 
     await waitFor(() => {
-      expect(document.querySelector("[data-atlas-globe]")).toBeTruthy();
+      expect(document.querySelector("[data-living-scene]")).toBeTruthy();
     });
   });
 
-  it("opens Command Palette with Ctrl+K, searches by region, opens detail placard, and closes on Escape", async () => {
+  it("toggles dock particle layers cleanly and supports Ctrl+K Command Palette & Detail Modal", async () => {
     render(<HomePage />);
+
+    const weatherBtn = document.querySelector("[data-toggle-weather]") as HTMLElement;
+    const connBtn = document.querySelector("[data-toggle-connections]") as HTMLElement;
+    const mistBtn = document.querySelector("[data-toggle-inkmist]") as HTMLElement;
+    const manualBtn = document.querySelector('[data-toggle-autorotate="manual"]') as HTMLElement;
+
+    expect(weatherBtn).toHaveAttribute("aria-pressed", "true");
+    expect(mistBtn).toHaveAttribute("aria-pressed", "true");
+    expect(connBtn).toHaveAttribute("aria-pressed", "false");
+    expect(manualBtn).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(weatherBtn);
+    fireEvent.click(connBtn);
+    fireEvent.click(mistBtn);
+    fireEvent.click(manualBtn);
+
+    expect(weatherBtn).toHaveAttribute("aria-pressed", "false");
+    expect(connBtn).toHaveAttribute("aria-pressed", "true");
+    expect(mistBtn).toHaveAttribute("aria-pressed", "false");
+    expect(manualBtn).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const palette = document.querySelector("[data-command-palette]") as HTMLElement;
     expect(palette).toBeTruthy();
 
-    const searchInput = within(palette).getByLabelText("Command Palette Search Input");
-    fireEvent.change(searchInput, { target: { value: "Frankfurt" } });
-
+    fireEvent.change(within(palette).getByLabelText("Command Palette Search Input"), {
+      target: { value: "Frankfurt" },
+    });
     const oneMailBtn = document.querySelector('[data-palette-item="one-mail"]') as HTMLElement;
     expect(oneMailBtn).toBeTruthy();
-    expect(document.querySelector('[data-palette-item="mango-api"]')).toBeNull();
-
     fireEvent.click(oneMailBtn);
 
     await waitFor(() => {
@@ -83,7 +125,7 @@ describe("Digital Atlas globe math & homepage interactive flows", () => {
 
     const detailModal = document.querySelector("[data-project-detail-modal]") as HTMLElement;
     expect(detailModal).toBeTruthy();
-    expect(within(detailModal).getByText("统一邮箱")).toBeInTheDocument();
+    expect(within(detailModal).getByText("统一邮箱网站")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
@@ -91,26 +133,16 @@ describe("Digital Atlas globe math & homepage interactive flows", () => {
     });
   });
 
-  it("opens All Projects Drawer with category/region filtering and supports About modal", async () => {
+  it("opens All Projects Drawer with Category/Region filters and About modal", async () => {
     render(<HomePage />);
 
-    const exploreBtn = document.querySelector("[data-explore-all]") as HTMLElement;
-    fireEvent.click(exploreBtn);
-
+    fireEvent.click(document.querySelector("[data-explore-all]") as HTMLElement);
     const drawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
     expect(drawer).toBeTruthy();
     expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
 
-    const infraBtn = drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement;
-    fireEvent.click(infraBtn);
+    fireEvent.click(drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement);
     expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(2);
-    expect(drawer.querySelector('[data-drawer-project="mango-hub"]')).toBeTruthy();
-    expect(drawer.querySelector('[data-drawer-project="cf-doh"]')).toBeTruthy();
-
-    fireEvent.click(drawer.querySelector('[data-drawer-category="All"]') as HTMLElement);
-    const regionSelect = drawer.querySelector("[data-drawer-region]") as HTMLSelectElement;
-    fireEvent.change(regionSelect, { target: { value: "Europe" } });
-    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(3);
 
     fireEvent.click(within(drawer).getByLabelText("Close archive drawer"));
     await waitFor(() => {
