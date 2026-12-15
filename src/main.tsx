@@ -1,11 +1,9 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import "./styles/app.css";
-import { initTheme } from "./lib/theme";
 import { AppErrorBoundary, PageLoadErrorCard } from "./components/AppErrorBoundary";
 
 async function mountApp() {
-  initTheme();
   const rootEl = document.getElementById("root");
   if (!rootEl) return;
 

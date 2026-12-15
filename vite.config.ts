@@ -21,23 +21,14 @@ export default defineConfig({
             return 'vendor-react';
           }
           if (
-            id.includes('/src/components/SiteAmbientBackdrop.') ||
-            id.includes('/src/components/awesome-ui/AmberEmbersBackdrop.') ||
-            id.includes('/src/components/awesome-ui/PointerRipples.')
+            id.includes('/node_modules/framer-motion/') ||
+            id.includes('/node_modules/motion-dom/') ||
+            id.includes('/node_modules/motion-utils/')
           ) {
-            return 'ambient-backdrop';
+            return 'vendor-motion';
           }
-          if (
-            id.includes('/src/lib/') ||
-            id.includes('/src/layout/') ||
-            id.includes('/src/components/AppErrorBoundary.') ||
-            id.includes('/src/components/awesome-ui/') ||
-            id.includes('/src/components/creative/ScrollChapterRail.')
-          ) {
-            return 'app-shared';
-          }
-          if (id.includes('/src/components/creative/')) {
-            return 'creative-visuals';
+          if (id.includes('/node_modules/three/') || id.includes('/src/components/globe/')) {
+            return 'atlas-globe';
           }
           return undefined;
         },

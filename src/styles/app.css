@@ -1,355 +1,152 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
-/* Aligned with awesome-ui PaperTheme (#221) Gallery Porcelain & Obsidian Velvet */
 :root {
   color-scheme: light;
-  --paper-solid: #f6efe4;
-  --paper: rgba(252, 248, 240, 0.7);
-  --surface: rgba(255, 252, 247, 0.68);
-  --paper-raised: var(--surface);
-  --raised: var(--surface);
-  --surface-2: rgba(242, 232, 216, 0.6);
-  --paper-2: var(--surface-2);
-  --surface-opaque: rgba(255, 252, 247, 0.94);
-  --sunken: rgba(232, 219, 198, 0.56);
-  --line: rgba(140, 102, 58, 0.16);
-  --line-2: rgba(194, 65, 12, 0.28);
-  --ink: #1c1917;
-  --ink-2: #57534e;
-  --ink-3: #8a8177;
-  --accent: #c2410c;
-  --accent-hover: #a83608;
-  --accent-ink: #9a3412;
-  --accent-wash: rgba(194, 65, 12, 0.12);
-  --accent-fg: #ffffff;
-  --leaf: #15803d;
-  --ok: #15803d;
-  --ok-wash: rgba(21, 128, 61, 0.12);
-  --warn: #b45309;
-  --warn-wash: rgba(180, 83, 9, 0.12);
-  --bad: #be123c;
-  --bad-wash: rgba(190, 18, 60, 0.12);
-  --stage-1: #1d4ed8;
-  --stage-2: #0f766e;
-  --stage-3: #c2410c;
-  --stage-4: #4d7c0f;
-  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 8px 28px -12px rgba(84, 52, 20, 0.12), 0 0 0 1px rgba(255, 255, 255, 0.36);
-  --shadow-lift: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 20px 44px -14px rgba(120, 62, 18, 0.22), 0 0 30px -10px rgba(217, 119, 6, 0.24);
-  --r-sm: 8px;
-  --r: 12px;
-  --r-lg: 18px;
-  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --serif: "Iowan Old Style", "Palatino Linotype", "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Warm Rice-Paper Gallery Palette */
+  --atlas-bg: #f4f2ee;
+  --atlas-bg-elevated: #faf8f4;
+  --atlas-surface: rgba(255, 253, 249, 0.80);
+  --atlas-surface-hover: rgba(255, 254, 251, 0.92);
+  --atlas-surface-solid: #fdfbf7;
+
+  /* Sumi-e Ink & Archival Grays */
+  --atlas-ink: #141414;
+  --atlas-ink-2: #4a4742;
+  --atlas-ink-3: #6e6a63;
+  --atlas-ink-4: #9a948b;
+
+  /* Architectural Hairlines */
+  --atlas-line: rgba(20, 20, 20, 0.11);
+  --atlas-line-strong: rgba(20, 20, 20, 0.24);
+  --atlas-line-faint: rgba(20, 20, 20, 0.06);
+
+  /* Champagne Gold, Vermilion Seal, Cobalt Pin */
+  --atlas-gold: #b8925a;
+  --atlas-gold-deep: #8f6c38;
+  --atlas-gold-wash: rgba(184, 146, 90, 0.14);
+
+  --atlas-vermilion: #c93b2b;
+  --atlas-vermilion-wash: rgba(201, 59, 43, 0.11);
+
+  --atlas-cobalt: #1e40af;
+  --atlas-cobalt-wash: rgba(30, 64, 175, 0.11);
+
+  /* Diffused Gallery Elevations */
+  --atlas-shadow:
+    0 18px 42px -26px rgba(20, 20, 20, 0.16),
+    0 2px 8px -2px rgba(20, 20, 20, 0.05);
+  --atlas-shadow-hover:
+    0 24px 54px -22px rgba(20, 20, 20, 0.22),
+    0 4px 16px -4px rgba(184, 146, 90, 0.2);
+
+  /* Semantic fallbacks for AppErrorBoundary */
+  --paper-solid: var(--atlas-bg-elevated);
+  --surface-opaque: var(--atlas-surface-solid);
+  --ink: var(--atlas-ink);
+  --ink-2: var(--atlas-ink-2);
+  --line: var(--atlas-line);
+  --line-2: var(--atlas-line-strong);
 }
 
-:root.dark,
-:root[data-resolved-theme="dark"] {
-  color-scheme: dark;
-  --paper-solid: #070709;
-  --paper: rgba(12, 11, 16, 0.62);
-  --surface: rgba(16, 15, 20, 0.56);
-  --paper-raised: var(--surface);
-  --raised: var(--surface);
-  --surface-2: rgba(28, 25, 32, 0.56);
-  --paper-2: var(--surface-2);
-  --surface-opaque: rgba(14, 13, 18, 0.92);
-  --sunken: rgba(8, 8, 11, 0.64);
-  --line: rgba(255, 224, 184, 0.13);
-  --line-2: rgba(252, 120, 0, 0.34);
-  --ink: #f6f2eb;
-  --ink-2: #bdb5aa;
-  --ink-3: #8f867b;
-  --accent: #fc7800;
-  --accent-hover: #ff9233;
-  --accent-ink: #ffb870;
-  --accent-wash: rgba(252, 120, 0, 0.16);
-  --accent-fg: #0b0b0e;
-  --leaf: #50b010;
-  --ok: #4ade80;
-  --ok-wash: rgba(74, 222, 128, 0.14);
-  --warn: #fbbf24;
-  --warn-wash: rgba(251, 191, 36, 0.15);
-  --bad: #fb7185;
-  --bad-wash: rgba(251, 113, 133, 0.15);
-  --stage-1: #6ea8fe;
-  --stage-2: #2dd4bf;
-  --stage-3: #fc7800;
-  --stage-4: #84cc16;
-  --shadow: inset 0 1px 0 rgba(255, 236, 208, 0.08), 0 8px 30px -10px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 214, 168, 0.05);
-  --shadow-lift: inset 0 1px 0 rgba(255, 224, 178, 0.16), 0 24px 52px -14px rgba(0, 0, 0, 0.78), 0 0 38px -12px rgba(252, 120, 0, 0.32);
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  font-family: var(--sans);
-  overflow-x: clip;
-  scroll-behavior: smooth;
-}
-
+html,
 body {
-  background: var(--paper-solid);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 14px;
-  line-height: 1.55;
+  min-height: 100%;
+  background-color: var(--atlas-bg);
+  color: var(--atlas-ink);
+  font-family:
+    "Inter",
+    "Helvetica Neue",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    -apple-system,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
-  min-height: 100vh;
-  overflow-x: clip;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
-.font-serif-display {
-  font-family: var(--serif);
+::selection {
+  background-color: var(--atlas-gold-wash);
+  color: var(--atlas-ink);
 }
 
-.font-mono-code {
-  font-family: var(--mono);
+.font-editorial-serif {
+  font-family:
+    "Didot",
+    "Bodoni MT",
+    "Cormorant Garamond",
+    "Playfair Display",
+    "Songti SC",
+    "Noto Serif SC",
+    Georgia,
+    serif;
 }
 
-.tabular {
-  font-variant-numeric: tabular-nums;
+.font-display-sans {
+  font-family:
+    "Inter",
+    "Helvetica Neue",
+    "PingFang SC",
+    "Microsoft YaHei",
+    system-ui,
+    sans-serif;
 }
 
-/* Full-viewport ambient backdrop & frosted glass chemistry */
-.mh-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-  contain: strict;
+.font-atlas-mono {
+  font-family:
+    "JetBrains Mono",
+    "SF Mono",
+    "Cascadia Mono",
+    ui-monospace,
+    monospace;
 }
 
-.mh-backdrop canvas,
-canvas.mh-backdrop {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+/* Subtle Rice-Paper Organic Grain Overlay */
+.atlas-paper-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity: 0.036;
 }
 
-.mh-glass {
-  backdrop-filter: blur(16px) saturate(145%);
-  -webkit-backdrop-filter: blur(16px) saturate(145%);
-}
-
-.mh-glass-strong {
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-}
-
-.mh-glass-chrome {
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-}
-
-.mh-glass-card {
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  transition: border-color 0.28s ease, box-shadow 0.28s ease, background-color 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.mh-glass-card:hover {
-  border-color: var(--line-2);
-  box-shadow: var(--shadow-lift);
-}
-
-.mh-glass-stage {
+/* Museum Glass Placard Card */
+.atlas-card {
+  background-color: var(--atlas-surface);
   backdrop-filter: blur(12px) saturate(135%);
   -webkit-backdrop-filter: blur(12px) saturate(135%);
-  box-shadow: var(--shadow-lift);
+  border: 1px solid var(--atlas-line);
+  box-shadow: var(--atlas-shadow);
+  transition:
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    background-color 220ms ease,
+    box-shadow 240ms ease;
 }
 
-.mh-ambient-veil {
-  background:
-    radial-gradient(ellipse 80% 52% at 50% -6%, rgba(217, 119, 6, 0.16) 0%, transparent 66%),
-    radial-gradient(circle at 50% 50%, transparent 45%, rgba(120, 62, 18, 0.08) 100%);
+.atlas-card:hover,
+.atlas-card:focus-within,
+.atlas-card-active {
+  background-color: var(--atlas-surface-hover);
+  border-color: var(--atlas-line-strong);
+  box-shadow: var(--atlas-shadow-hover);
 }
 
-:root.dark .mh-ambient-veil,
-:root[data-resolved-theme="dark"] .mh-ambient-veil {
-  background:
-    radial-gradient(ellipse 80% 52% at 50% -6%, rgba(252, 120, 0, 0.18) 0%, transparent 68%),
-    radial-gradient(circle at 50% 50%, transparent 42%, rgba(0, 0, 0, 0.42) 100%);
+.atlas-card-active {
+  border-color: var(--atlas-gold);
 }
 
-.mh-hero-glow {
-  background: radial-gradient(
-    ellipse 72% 56% at 50% 0%,
-    var(--accent-wash) 0%,
-    transparent 74%
-  );
+/* Clean Horizontal Index Strip without Chrome Scrollbar */
+.atlas-scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-/* Subtle architectural grid overlay for exhibition dioramas */
-.mh-grid-pattern {
-  background-image:
-    linear-gradient(to right, var(--line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--line) 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-
-/* Editorial outline stroke typography for kinetic bands & watermarks */
-.mh-text-stroke {
-  color: transparent;
-  -webkit-text-stroke: 1px var(--line-2);
-}
-
-:root.dark .mh-text-stroke,
-:root[data-resolved-theme="dark"] .mh-text-stroke {
-  -webkit-text-stroke: 1px rgba(255, 224, 184, 0.24);
-}
-
-/* Infinite counter-scrolling kinetic marquee */
-@keyframes mh-marquee {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-.mh-marquee-track {
-  display: flex;
-  width: max-content;
-  animation: mh-marquee 38s linear infinite;
-  will-change: transform;
-}
-
-.mh-marquee-track-reverse {
-  display: flex;
-  width: max-content;
-  animation: mh-marquee 44s linear infinite reverse;
-  will-change: transform;
-}
-
-.mh-marquee-group:hover .mh-marquee-track,
-.mh-marquee-group:hover .mh-marquee-track-reverse {
-  animation-play-state: paused;
-}
-
-/* Scroll reveal entrance */
-.mh-reveal {
-  opacity: 0;
-  transform: translate3d(0, 24px, 0);
-  transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1), transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.mh-reveal-visible {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-}
-
-/* Diorama subtle pulse & equalizer bars */
-@keyframes mh-orb-pulse {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.72;
-  }
-  50% {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
-
-.mh-orb-pulse {
-  animation: mh-orb-pulse 3.6s ease-in-out infinite;
-}
-
-@keyframes mh-wave-bar {
-  0%, 100% {
-    transform: scaleY(0.35);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-.mh-wave-bar {
-  transform-origin: bottom;
-  animation: mh-wave-bar 1.3s ease-in-out infinite;
-}
-
-/* Lightweight enter animations for CommandPalette & ToastStack */
-@keyframes mh-enter {
-  from {
-    opacity: var(--mh-enter-opacity, 1);
-    transform: translate3d(var(--mh-enter-x, 0), var(--mh-enter-y, 0), 0) scale(var(--mh-enter-scale, 1));
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.animate-in {
-  animation-name: mh-enter;
-  animation-duration: 150ms;
-  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  animation-fill-mode: both;
-}
-
-.fade-in {
-  --mh-enter-opacity: 0;
-}
-
-.zoom-in-95 {
-  --mh-enter-scale: 0.95;
-}
-
-.slide-in-from-right {
-  --mh-enter-x: 1rem;
-}
-
-.duration-150 {
-  animation-duration: 150ms;
-}
-
-.duration-200 {
-  animation-duration: 200ms;
-}
-
-@media (max-width: 767px), (hover: none) {
-  .mh-glass,
-  .mh-glass-card {
-    backdrop-filter: blur(10px) saturate(125%);
-    -webkit-backdrop-filter: blur(10px) saturate(125%);
-  }
-
-  .mh-glass-chrome {
-    backdrop-filter: blur(12px) saturate(130%);
-    -webkit-backdrop-filter: blur(12px) saturate(130%);
-  }
-
-  .mh-glass-strong {
-    backdrop-filter: blur(14px) saturate(135%);
-    -webkit-backdrop-filter: blur(14px) saturate(135%);
-  }
+.atlas-scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
-  .mh-glass-card,
-  .mh-reveal {
+  .atlas-card {
     transition: none;
-    opacity: 1;
-    transform: none;
-  }
-
-  .mh-glass-card:hover {
-    transform: none;
-  }
-
-  .mh-marquee-track,
-  .mh-marquee-track-reverse,
-  .mh-orb-pulse,
-  .mh-wave-bar {
-    animation: none;
   }
 }

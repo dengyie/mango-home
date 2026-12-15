@@ -1,137 +1,125 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
 import { HomePage } from "../pages/HomePage";
-import { AnimatedCounter } from "../components/awesome-ui/AnimatedCounter";
-import { VISIBLE_PROJECTS } from "../data/projects";
-import { PROFILE_SNAPSHOT } from "../data/snapshot";
+import {
+  buildInkLandParticles,
+  computeTargetRotation,
+  latLngToVector3,
+} from "../components/globe/globeGeo";
+import { EXTENDED_PROJECTS, FEATURED_PROJECTS, PROJECTS } from "../data/projects";
 
-describe("MangoHome page & interactive flows", () => {
-  it("renders hero, real KPI counters, flagship bento, site directory, blog feed and streak grid", async () => {
-    render(<HomePage />);
+describe("Digital Atlas globe math & homepage interactive flows", () => {
+  it("projects spherical coordinates accurately onto +Z and samples ink particles", () => {
+    const cities = [
+      { lat: 31.2304, lng: 121.4737 }, // Shanghai
+      { lat: 50.1109, lng: 8.6821 }, // Frankfurt
+      { lat: 45.5152, lng: -122.6784 }, // Oregon
+      { lat: 1.3521, lng: 103.8198 }, // Singapore
+    ];
 
-    expect(screen.getByText(/以系统工程与创意视觉/)).toBeInTheDocument();
-
-    const kpiBand = document.querySelector("[data-stats-band]") as HTMLElement;
-    expect(kpiBand).toBeTruthy();
-
-    await waitFor(
-      () => {
-        expect(within(kpiBand).getByText(String(VISIBLE_PROJECTS.length))).toBeInTheDocument();
-        expect(within(kpiBand).getByText(String(PROFILE_SNAPSHOT.github.publicRepos))).toBeInTheDocument();
-        expect(within(kpiBand).getByText(String(PROFILE_SNAPSHOT.github.yearlyContributions))).toBeInTheDocument();
-        expect(within(kpiBand).getByText("284")).toBeInTheDocument();
-      },
-      { timeout: 4500 }
-    );
-
-    const torusBtn = document.querySelector('[data-sculpture-morph="torus"]') as HTMLElement;
-    expect(torusBtn).toBeTruthy();
-    fireEvent.click(torusBtn);
-    expect(torusBtn).toHaveAttribute("aria-pressed", "true");
-
-    const oneMailTab = document.querySelector('[data-spotlight-tab="one-mail"]') as HTMLElement;
-    expect(oneMailTab).toBeTruthy();
-    fireEvent.click(oneMailTab);
-    expect(oneMailTab).toHaveAttribute("aria-pressed", "true");
-
-    expect(document.querySelector("[data-changelog-feed]")).toBeTruthy();
-    expect(document.querySelector("[data-habit-grid]")).toBeTruthy();
-    expect(document.querySelector("[data-logocloud]")).toBeTruthy();
-
-    if (PROFILE_SNAPSHOT.blogPosts.length > 0) {
-      expect(screen.getByText(PROFILE_SNAPSHOT.blogPosts[0].title)).toBeInTheDocument();
-    }
-  });
-
-  it("shows 12 curated projects by default, expands to all on toggle, and filters cleanly", () => {
-    render(<HomePage />);
-
-    expect(document.querySelectorAll("[data-project-card]").length).toBe(12);
-    const toggleBtn = document.querySelector("[data-toggle-expand-projects]") as HTMLElement;
-    expect(toggleBtn).toBeTruthy();
-
-    fireEvent.click(toggleBtn);
-    expect(document.querySelectorAll("[data-project-card]").length).toBe(VISIBLE_PROJECTS.length);
-
-    fireEvent.click(toggleBtn);
-    expect(document.querySelectorAll("[data-project-card]").length).toBe(12);
-
-    const aiAgentSeg = document.querySelector('[data-segment="ai-agent"]') as HTMLElement;
-    expect(aiAgentSeg).toBeTruthy();
-    fireEvent.click(aiAgentSeg);
-
-    expect(document.querySelector('[data-project-card="agent-fleet"]')).toBeTruthy();
-    expect(document.querySelector('[data-project-card="one-image"]')).toBeNull();
-    expect(window.location.search).toContain("cat=ai-agent");
-
-    const searchInput = document.querySelector("[data-gallery-search]") as HTMLInputElement;
-    expect(searchInput).toBeTruthy();
-    fireEvent.change(searchInput, { target: { value: "AgentFleet" } });
-    expect(document.querySelector('[data-project-card="agent-fleet"]')).toBeTruthy();
-    expect(document.querySelector('[data-project-card="decidex"]')).toBeNull();
-
-    fireEvent.change(searchInput, { target: { value: "__non_existent_query_999__" } });
-    const emptyState = document.querySelector("[data-noresults-state]");
-    expect(emptyState).toBeTruthy();
-
-    const clearBtn = screen.getByRole("button", { name: "清除全部筛选" });
-    fireEvent.click(clearBtn);
-    expect(document.querySelector('[data-project-card="one-image"]')).toBeTruthy();
-    expect(window.location.search).toBe("");
-  });
-
-  it("opens and closes the project detail SideDrawer and supports Ctrl+K CommandPalette", () => {
-    render(<HomePage />);
-
-    const card = document.querySelector('[data-project-card="agent-fleet"]') as HTMLElement;
-    expect(card).toBeTruthy();
-    fireEvent.click(card);
-
-    const dialog = screen.getByRole("dialog", { name: "AgentFleet" });
-    expect(dialog).toBeInTheDocument();
-    expect(within(dialog).getByText("结构化元数据")).toBeInTheDocument();
-
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "AgentFleet" })).toBeNull();
-
-    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
-    const paletteInput = screen.getByPlaceholderText(/搜索项目名称/);
-    expect(paletteInput).toBeInTheDocument();
-    fireEvent.change(paletteInput, { target: { value: "OneMail" } });
-    expect(screen.getByText(/OneMail \(one-mail\)/)).toBeInTheDocument();
-  });
-
-  it("snaps AnimatedCounter straight to target when scrolled past viewport bottom", () => {
-    let capturedCb: IntersectionObserverCallback | null = null;
-    class ScrolledPastObserver implements IntersectionObserver {
-      readonly root = null;
-      readonly rootMargin = "120px 0px";
-      readonly thresholds = [0.05];
-      constructor(cb: IntersectionObserverCallback) {
-        capturedCb = cb;
-      }
-      observe = (target: Element) => {
-        capturedCb?.(
-          [
-            {
-              isIntersecting: false,
-              target,
-              boundingClientRect: { bottom: -40 } as DOMRectReadOnly,
-            } as IntersectionObserverEntry,
-          ],
-          this
-        );
-      };
-      unobserve = () => undefined;
-      disconnect = () => undefined;
-      takeRecords = () => [];
+    for (const city of cities) {
+      const vec = latLngToVector3(city.lat, city.lng, 1);
+      const { rotX, rotY } = computeTargetRotation(city.lat, city.lng);
+      const rotated = vec.clone().applyEuler(new THREE.Euler(rotX, rotY, 0, "XYZ"));
+      expect(rotated.x).toBeCloseTo(0, 4);
+      expect(rotated.y).toBeCloseTo(0, 4);
+      expect(rotated.z).toBeCloseTo(1, 4);
     }
 
-    vi.stubGlobal("IntersectionObserver", ScrolledPastObserver);
+    const sample = buildInkLandParticles(1200, 1);
+    expect(sample.count).toBe(1200);
+    expect(sample.positions.length).toBe(3600);
+    expect(sample.colors.length).toBe(3600);
+    expect(sample.sizes.length).toBe(1200);
+  });
 
-    act(() => {
-      render(<AnimatedCounter target={512} />);
+  it("renders editorial header, 4 featured cards, extended bottom index, and Explore All CTA", async () => {
+    render(<HomePage />);
+
+    expect(screen.getByText("MANGO")).toBeInTheDocument();
+    expect(screen.getByText("DIGITAL")).toBeInTheDocument();
+    expect(screen.getByText("ATLAS")).toBeInTheDocument();
+
+    for (const feat of FEATURED_PROJECTS) {
+      const card = document.querySelector(`[data-featured-card="${feat.id}"]`);
+      expect(card).toBeTruthy();
+      expect(within(card as HTMLElement).getByText(feat.name)).toBeInTheDocument();
+    }
+
+    for (const ext of EXTENDED_PROJECTS) {
+      const idxBtn = document.querySelector(`[data-index-item="${ext.id}"]`);
+      expect(idxBtn).toBeTruthy();
+    }
+
+    const exploreBtn = document.querySelector("[data-explore-all]") as HTMLElement;
+    expect(exploreBtn).toBeTruthy();
+    expect(exploreBtn.textContent).toContain(`EXPLORE ALL (${PROJECTS.length})`);
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-atlas-globe]")).toBeTruthy();
     });
-    expect(screen.getByText("512")).toBeInTheDocument();
+  });
+
+  it("opens Command Palette with Ctrl+K, searches by region, opens detail placard, and closes on Escape", async () => {
+    render(<HomePage />);
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const palette = document.querySelector("[data-command-palette]") as HTMLElement;
+    expect(palette).toBeTruthy();
+
+    const searchInput = within(palette).getByLabelText("Command Palette Search Input");
+    fireEvent.change(searchInput, { target: { value: "Frankfurt" } });
+
+    const oneMailBtn = document.querySelector('[data-palette-item="one-mail"]') as HTMLElement;
+    expect(oneMailBtn).toBeTruthy();
+    expect(document.querySelector('[data-palette-item="mango-api"]')).toBeNull();
+
+    fireEvent.click(oneMailBtn);
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-command-palette]")).toBeNull();
+    });
+
+    const detailModal = document.querySelector("[data-project-detail-modal]") as HTMLElement;
+    expect(detailModal).toBeTruthy();
+    expect(within(detailModal).getByText("统一邮箱")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(document.querySelector("[data-project-detail-modal]")).toBeNull();
+    });
+  });
+
+  it("opens All Projects Drawer with category/region filtering and supports About modal", async () => {
+    render(<HomePage />);
+
+    const exploreBtn = document.querySelector("[data-explore-all]") as HTMLElement;
+    fireEvent.click(exploreBtn);
+
+    const drawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
+    expect(drawer).toBeTruthy();
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
+
+    const infraBtn = drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement;
+    fireEvent.click(infraBtn);
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(2);
+    expect(drawer.querySelector('[data-drawer-project="mango-hub"]')).toBeTruthy();
+    expect(drawer.querySelector('[data-drawer-project="cf-doh"]')).toBeTruthy();
+
+    fireEvent.click(drawer.querySelector('[data-drawer-category="All"]') as HTMLElement);
+    const regionSelect = drawer.querySelector("[data-drawer-region]") as HTMLSelectElement;
+    fireEvent.change(regionSelect, { target: { value: "Europe" } });
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(3);
+
+    fireEvent.click(within(drawer).getByLabelText("Close archive drawer"));
+    await waitFor(() => {
+      expect(document.querySelector("[data-all-projects-drawer]")).toBeNull();
+    });
+
+    fireEvent.click(document.querySelector("[data-open-about]") as HTMLElement);
+    const aboutModal = document.querySelector("[data-about-modal]") as HTMLElement;
+    expect(aboutModal).toBeTruthy();
+    expect(within(aboutModal).getByText(/Mango Studio/)).toBeInTheDocument();
   });
 });
