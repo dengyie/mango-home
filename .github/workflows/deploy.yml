@@ -35,13 +35,17 @@ jobs:
       - name: Production Build
         run: npm run build
 
-      - name: Deploy static assets to tencent-lh
-        if: ${{ secrets.LH_DEPLOY_SSH_KEY != '' && secrets.LH_DEPLOY_HOST != '' }}
+      - name: Deploy static assets to origin
         env:
           SSH_KEY: ${{ secrets.LH_DEPLOY_SSH_KEY }}
           SSH_HOST: ${{ secrets.LH_DEPLOY_HOST }}
           SSH_KNOWN_HOSTS: ${{ secrets.LH_SSH_KNOWN_HOSTS }}
         run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$SSH_HOST" ]; then
+            echo "Deploy secrets not configured; skipping remote deploy."
+            exit 0
+          fi
+
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
@@ -60,12 +64,16 @@ jobs:
             "deploy@${SSH_HOST}" "sudo /usr/sbin/nginx -t && sudo /usr/bin/systemctl reload nginx"
 
       - name: Purge Cloudflare edge cache
-        if: ${{ secrets.CF_PURGE_API_TOKEN != '' && secrets.CF_ZONE_ID != '' }}
         env:
           CF_TOKEN: ${{ secrets.CF_PURGE_API_TOKEN }}
           CF_ZONE: ${{ secrets.CF_ZONE_ID }}
         run: |
+          if [ -z "$CF_TOKEN" ] || [ -z "$CF_ZONE" ]; then
+            echo "Cloudflare secrets not configured; skipping cache purge."
+            exit 0
+          fi
+
           curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/${CF_ZONE}/purge_cache" \
             -H "Authorization: Bearer ${CF_TOKEN}" \
             -H "Content-Type: application/json" \
-            --data '{"files":["https://www.mangoqwq.com/","https://www.mangoqwq.com/index.html","https://www.mangoqwq.com/theme-init.js"]}'
+            --data '{"files":["https://www.mangoqwq.com/","https://www.mangoqwq.com/index.html"]}'
