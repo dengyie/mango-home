@@ -134,14 +134,14 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let cssW = Math.max(220, card.clientWidth || 254);
-    let cssH = Math.max(140, card.clientHeight || 168);
+    let cssW = Math.max(220, card.clientWidth || 266);
+    let cssH = Math.max(140, card.clientHeight || 172);
     let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     let bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
 
     const resizeCanvas = () => {
-      const nextW = Math.max(220, card.clientWidth || 254);
-      const nextH = Math.max(140, card.clientHeight || 168);
+      const nextW = Math.max(220, card.clientWidth || 266);
+      const nextH = Math.max(140, card.clientHeight || 172);
       const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
       if (Math.abs(nextW - cssW) < 2 && Math.abs(nextH - cssH) < 2 && nextDpr === dpr) {
         return;
@@ -265,7 +265,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       data-region-weather-card
       data-card-mode={mode}
       aria-label="Sumi-e Climate & Project Feature Card"
-      className="atlas-card relative z-20 w-full overflow-hidden rounded-2xl p-4 xl:w-[254px]"
+      className="atlas-card atlas-sumi-card relative z-20 w-full overflow-hidden rounded-2xl p-4 xl:w-[266px]"
     >
       {/* Full-Bleed Animated Sumi-e Miniature Painting Canvas */}
       <canvas
@@ -275,10 +275,10 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
-      {/* Soft Left-to-Right Warm Paper Scrim preserving text contrast without obscuring artwork */}
+      {/* Soft Left-to-Right Warm Paper Scrim preserving text contrast while spotlighting Sumi-e brushwork */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--atlas-surface-solid)]/88 via-[var(--atlas-surface-solid)]/52 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--atlas-surface-solid)]/84 via-[var(--atlas-surface-solid)]/34 to-transparent"
       />
 
       {/* Foreground Typographic Layer */}

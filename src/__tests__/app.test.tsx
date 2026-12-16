@@ -14,14 +14,18 @@ import {
   computeTargetRotation,
   latLngToVector3,
 } from "../components/globe/globeGeo";
-import { generateSumiBranchGraph } from "../components/atlas/sumiBranchEngine";
+import {
+  buildPalmateMaplePoly,
+  generateSumiBranchGraph,
+} from "../components/atlas/sumiBranchEngine";
+import { deformPolygon } from "../components/atlas/sumiWatercolorCore";
 import { getProjectArtKind } from "../components/atlas/sumiScenePainter";
 import { mapWmoWeatherCode, resolveCityLandmark } from "../lib/visitorWeather";
 import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
 
 describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
-  it("generates compact gnarly Chinese ink branch graph with continuous taper, clearance, and teardrop foliage", () => {
-    const graph = generateSumiBranchGraph(400, 320, 202618);
+  it("generates compact gnarly Sumi-e Maple branch graph with opposite twigs, palmate 5/7-lobed leaves, and safe clearance", () => {
+    const graph = generateSumiBranchGraph(400, 320, 202629);
     const allGroups = [
       graph.backGroup,
       graph.trunkGroup,
@@ -57,13 +61,35 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(x).toBeGreaterThanOrEqual(40);
     }
 
-    const totalLeaves = allGroups.reduce((acc, g) => acc + g.leaves.length, 0);
+    const allLeaves = allGroups.flatMap((g) => g.leaves);
     const totalMoss = allGroups.reduce((acc, g) => acc + g.mossDots.length, 0);
-    expect(totalLeaves).toBeGreaterThanOrEqual(30);
+    expect(allLeaves.length).toBeGreaterThanOrEqual(30);
     expect(totalMoss).toBeGreaterThanOrEqual(10);
+
+    // Every leaf must be a botanical 5- or 7-lobed maple leaf with ink + autumn wash mix
+    for (const leaf of allLeaves) {
+      expect(leaf.lobes === 5 || leaf.lobes === 7).toBe(true);
+      expect(leaf.petioleLen).toBeGreaterThan(0);
+    }
+    expect(allLeaves.some((l) => l.kind.startsWith("maple-"))).toBe(true);
+    expect(allLeaves.some((l) => l.kind.startsWith("ink-"))).toBe(true);
+
+    // Botanical polygon & Tyler Hobbs watercolor deformation invariants
+    const leafPoly5 = buildPalmateMaplePoly(100, 100, 26, -Math.PI / 2, 5, 0.9, 101);
+    const leafPoly7 = buildPalmateMaplePoly(100, 100, 28, -Math.PI / 2, 7, 0.9, 202);
+    expect(leafPoly5.length).toBeGreaterThan(25);
+    expect(leafPoly7.length).toBeGreaterThan(35);
+
+    let rState = 777;
+    const deformed = deformPolygon(leafPoly5, 1.5, 2, () => {
+      rState = (rState * 16807) % 2147483647;
+      return rState / 2147483647;
+    });
+    expect(deformed.length).toBeGreaterThanOrEqual(leafPoly5.length);
+    expect(deformed.length).toBeLessThanOrEqual(220);
   });
 
-  it("maps WMO codes, global cities, and all 16 projects to Sumi-e weather/landmark/project themes", () => {
+  it("maps WMO codes, global cities including Paris/Tokyo, and all 16 projects to Sumi-e themes", () => {
     expect(mapWmoWeatherCode(0)).toEqual({
       weatherKind: "breeze",
       labelEn: "Clear",
@@ -73,6 +99,7 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(mapWmoWeatherCode(45).weatherKind).toBe("mist");
 
     expect(resolveCityLandmark("Tokyo", "JP")).toBe("tokyo");
+    expect(resolveCityLandmark("Paris", "FR")).toBe("paris");
     expect(resolveCityLandmark("Shanghai", "CN")).toBe("shanghai");
     expect(resolveCityLandmark("Singapore", "SG")).toBe("singapore");
     expect(resolveCityLandmark("Zurich", "CH")).toBe("shanshui");

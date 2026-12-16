@@ -1,4 +1,4 @@
-// 已查 awesome-ui v3.19.0 registry 无对应组件（动态国画水墨树枝与毛笔飞白渲染专属组件）。
+// 已查 awesome-ui v3.19.0 registry 无对应组件（动态国画水墨枫树折枝与丹枫飘落渲染专属组件）。
 import React, { useEffect, useRef } from "react";
 import {
   bakeArticulatedBranchLayers,
@@ -8,8 +8,10 @@ import {
   type BakedSumiBranchLayers,
 } from "./sumiBranchEngine";
 
-interface DriftingLeaf {
-  kind: "ginkgo" | "ink";
+type DriftingMapleVariant = "cinnabar" | "amber" | "ink";
+
+interface DriftingMapleLeaf {
+  variant: DriftingMapleVariant;
   x: number;
   y: number;
   vx: number;
@@ -24,27 +26,27 @@ interface DriftingLeaf {
   life: number;
 }
 
-function spawnDriftingLeaf(
+function spawnDriftingMapleLeaf(
   cssW: number,
   cssH: number,
   rng: () => number,
-  kind: "ginkgo" | "ink",
+  variant: DriftingMapleVariant,
   initialAgeFraction = 0
-): DriftingLeaf {
-  const x = cssW * (0.42 + rng() * 0.44);
-  const y = cssH * (0.34 + rng() * 0.22);
-  const life = 5.4 + rng() * 2.8;
+): DriftingMapleLeaf {
+  const x = cssW * (0.36 + rng() * 0.5);
+  const y = cssH * (0.32 + rng() * 0.24);
+  const life = 5.6 + rng() * 2.8;
   return {
-    kind,
+    variant,
     x,
     y,
-    vx: -(11 + rng() * 11),
-    vy: 17 + rng() * 11,
-    size: kind === "ginkgo" ? 16 + rng() * 6 : 11 + rng() * 4,
-    rot: (rng() - 0.5) * 1.4,
-    rotSpeed: (rng() - 0.5) * 0.65,
+    vx: -(10 + rng() * 12),
+    vy: 15 + rng() * 10,
+    size: variant === "ink" ? 18 + rng() * 6 : 21 + rng() * 7,
+    rot: (rng() - 0.5) * 1.6,
+    rotSpeed: (rng() - 0.5) * 0.95,
     roll: rng() * Math.PI * 2,
-    rollSpeed: 0.9 + rng() * 0.9,
+    rollSpeed: 1.05 + rng() * 0.95,
     swayPhase: rng() * Math.PI * 2,
     age: life * initialAgeFraction,
     life,
@@ -83,19 +85,32 @@ export const SumiInkBranch: React.FC = () => {
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let cssW = Math.max(240, canvas.clientWidth || 400);
-    let cssH = Math.max(200, canvas.clientHeight || 320);
+    let cssW = Math.max(240, canvas.clientWidth || 420);
+    let cssH = Math.max(200, canvas.clientHeight || 340);
     let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     let baked: BakedSumiBranchLayers | null = null;
     const leafRng = mulberry32(90731);
-    let drifting: DriftingLeaf[] = [];
+    let drifting: DriftingMapleLeaf[] = [];
+
+    const createInitialDrift = (w: number, h: number): DriftingMapleLeaf[] => [
+      spawnDriftingMapleLeaf(w, h, leafRng, "cinnabar", 0.14),
+      spawnDriftingMapleLeaf(w, h, leafRng, "cinnabar", 0.62),
+      spawnDriftingMapleLeaf(w, h, leafRng, "amber", 0.36),
+      spawnDriftingMapleLeaf(w, h, leafRng, "ink", 0.25),
+      spawnDriftingMapleLeaf(w, h, leafRng, "ink", 0.78),
+    ];
 
     const rebuildAssets = () => {
-      const nextW = Math.max(240, canvas.clientWidth || 400);
-      const nextH = Math.max(200, canvas.clientHeight || 320);
+      const nextW = Math.max(240, canvas.clientWidth || 420);
+      const nextH = Math.max(200, canvas.clientHeight || 340);
       const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      if (baked && Math.abs(nextW - cssW) < 2 && Math.abs(nextH - cssH) < 2 && nextDpr === dpr) {
+      if (
+        baked &&
+        Math.abs(nextW - cssW) < 2 &&
+        Math.abs(nextH - cssH) < 2 &&
+        nextDpr === dpr
+      ) {
         return;
       }
       cssW = nextW;
@@ -104,33 +119,27 @@ export const SumiInkBranch: React.FC = () => {
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
 
-      const graph = generateSumiBranchGraph(cssW, cssH, 202618);
+      const graph = generateSumiBranchGraph(cssW, cssH, 202629);
       baked = bakeArticulatedBranchLayers(graph, dpr);
-
-      drifting = [
-        spawnDriftingLeaf(cssW, cssH, leafRng, "ginkgo", 0.14),
-        spawnDriftingLeaf(cssW, cssH, leafRng, "ginkgo", 0.58),
-        spawnDriftingLeaf(cssW, cssH, leafRng, "ink", 0.34),
-        spawnDriftingLeaf(cssW, cssH, leafRng, "ink", 0.78),
-      ];
+      drifting = createInitialDrift(cssW, cssH);
     };
 
     // Initial synchronous setup
-    cssW = Math.max(240, canvas.clientWidth || 400);
-    cssH = Math.max(200, canvas.clientHeight || 320);
+    cssW = Math.max(240, canvas.clientWidth || 420);
+    cssH = Math.max(200, canvas.clientHeight || 340);
     canvas.width = Math.round(cssW * dpr);
     canvas.height = Math.round(cssH * dpr);
-    baked = bakeArticulatedBranchLayers(generateSumiBranchGraph(cssW, cssH, 202618), dpr);
-    drifting = [
-      spawnDriftingLeaf(cssW, cssH, leafRng, "ginkgo", 0.14),
-      spawnDriftingLeaf(cssW, cssH, leafRng, "ginkgo", 0.58),
-      spawnDriftingLeaf(cssW, cssH, leafRng, "ink", 0.34),
-      spawnDriftingLeaf(cssW, cssH, leafRng, "ink", 0.78),
-    ];
+    baked = bakeArticulatedBranchLayers(
+      generateSumiBranchGraph(cssW, cssH, 202629),
+      dpr
+    );
+    drifting = createInitialDrift(cssW, cssH);
 
     let inView = true;
     let docVisible =
-      typeof document === "undefined" ? true : document.visibilityState !== "hidden";
+      typeof document === "undefined"
+        ? true
+        : document.visibilityState !== "hidden";
 
     // Pointer spring-damped breeze state
     let breezeTarget = 0;
@@ -148,16 +157,13 @@ export const SumiInkBranch: React.FC = () => {
       clockTime += dt;
       entranceElapsed = Math.min(2.0, entranceElapsed + dt);
 
-      // Spring-damper physics for gentle pointer breeze impulse
       const accel = (breezeTarget - breezePos) * 14.0 - breezeVel * 6.5;
       breezeVel += accel * dt;
       breezePos += breezeVel * dt;
 
-      // Calligraphic diagonal reveal (0 -> 1.35s)
       const revealRaw = Math.min(1, entranceElapsed / 1.35);
       const reveal = 1 - Math.pow(1 - revealRaw, 3);
 
-      // Natural multi-harmonic wind + subtle gust swell
       const windWave =
         Math.sin(clockTime * 0.72) * 0.58 +
         Math.sin(clockTime * 1.32 + 0.9) * 0.42 +
@@ -181,7 +187,6 @@ export const SumiInkBranch: React.FC = () => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
 
-      // Progressive calligraphic brush-unfold mask radiating from upper-right root
       if (reveal < 0.995) {
         const reach = (cssW + cssH) * (0.18 + 0.92 * reveal);
         ctx.beginPath();
@@ -193,10 +198,10 @@ export const SumiInkBranch: React.FC = () => {
         ctx.globalAlpha = Math.min(1, 0.25 + 0.75 * reveal);
       }
 
-      // Layer 1: Recessed pale distant branches
+      // Layer 1: Diluted distant maple spur behind foreground limbs
       drawPivotedLayer(ctx, baked.backLayer, cssW, cssH, backAngle);
 
-      // Layer 2 + Articulated Child Forks bound seamlessly in trunk coordinate space
+      // Layer 2: Articulated maple bough & opposite sub-sprays
       ctx.save();
       ctx.translate(baked.trunkLayer.pivot.x, baked.trunkLayer.pivot.y);
       ctx.rotate(trunkAngle);
@@ -207,13 +212,19 @@ export const SumiInkBranch: React.FC = () => {
       drawPivotedLayer(ctx, baked.dropShootLayer, cssW, cssH, dropAngle);
       ctx.restore();
 
-      // Layer 3: Wind-borne Ginkgo & Sumi-e petals gliding down-left above weather card
+      // Layer 3: Twirling 5-lobed palmate autumn maple leaves drifting gracefully down-left
       if (!reducedMotion && reveal > 0.45) {
         for (let i = 0; i < drifting.length; i += 1) {
           const p = drifting[i];
           p.age += dt;
           if (p.age >= p.life) {
-            drifting[i] = spawnDriftingLeaf(cssW, cssH, leafRng, p.kind, 0);
+            drifting[i] = spawnDriftingMapleLeaf(
+              cssW,
+              cssH,
+              leafRng,
+              p.variant,
+              0
+            );
             continue;
           }
 
@@ -221,8 +232,11 @@ export const SumiInkBranch: React.FC = () => {
           const fadeIn = Math.min(1, progress / 0.16);
           const fadeOut = 1 - Math.max(0, (progress - 0.68) / 0.32);
           const edgeMarginFade =
-            Math.min(1, p.x / 56) * Math.min(1, (cssH - p.y) / 48);
-          const alpha = Math.max(0, Math.min(0.84, fadeIn * fadeOut * edgeMarginFade * 0.85));
+            Math.min(1, p.x / 52) * Math.min(1, (cssH - p.y) / 46);
+          const alpha = Math.max(
+            0,
+            Math.min(0.86, fadeIn * fadeOut * edgeMarginFade * 0.88)
+          );
 
           const swayX = Math.sin(clockTime * 1.45 + p.swayPhase) * 14;
           p.x += (p.vx + swayX * 0.35 + breezePos * -10) * dt;
@@ -233,8 +247,12 @@ export const SumiInkBranch: React.FC = () => {
           if (alpha < 0.02) continue;
 
           const sprite =
-            p.kind === "ginkgo" ? baked.ginkgoSprite : baked.inkPetalSprite;
-          const squashX = 0.42 + 0.58 * Math.abs(Math.cos(p.roll));
+            p.variant === "cinnabar"
+              ? baked.cinnabarMapleSprite
+              : p.variant === "amber"
+                ? baked.amberMapleSprite
+                : baked.inkMapleSprite;
+          const squashX = 0.45 + 0.55 * Math.abs(Math.cos(p.roll));
 
           ctx.save();
           ctx.globalAlpha = alpha * Math.min(1, (reveal - 0.45) / 0.4);
@@ -341,12 +359,12 @@ export const SumiInkBranch: React.FC = () => {
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-10 overflow-hidden"
     >
-      {/* Compact Procedural Sumi-e Branch Canvas clear of Globe and (⌘K) pill */}
+      {/* Compact Procedural Sumi-e Maple Canvas clear of Earth Globe and (⌘K) pill */}
       <div className="pointer-events-none absolute top-0 right-0 opacity-25 sm:opacity-100">
         <canvas
           ref={canvasRef}
           data-sumi-branch-canvas
-          className="block h-[210px] w-[250px] sm:h-[265px] sm:w-[340px] xl:h-[320px] xl:w-[400px]"
+          className="block h-[215px] w-[250px] sm:h-[275px] sm:w-[340px] xl:h-[340px] xl:w-[420px]"
         />
       </div>
 

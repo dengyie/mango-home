@@ -1,15 +1,40 @@
 /**
- * Procedural Chinese Ink-Wash Tree Branch & Strassmann Bristle Brush Engine.
+ * Procedural Chinese Sumi-e Maple Tree Branch (水墨枫枝) & Strassmann Bristle Engine.
  *
- * Algorithms synthesized from open-source GitHub generative Sumi-e engines:
- * - LingDong-/shan-shui-inf (MIT): smooth noise-modulated organic ink silhouettes & clustered foliage.
- * - 23ag1/ink-wash-painting-skill: botanical cantilever gravity chains, Leonardo width continuity,
- *   collar joints, non-crossing forks, Strassmann (SIGGRAPH 1986) multi-bristle dry-brush (飞白),
- *   and loaded-brush two-tone pigment pooling (点墨 / 边浓中淡).
- * - tengubyte/sumi (MIT): calligraphic entrance reveal & wind-borne leaf drift dynamics.
+ * Combines:
+ * - Acer palmatum (鸡爪槭 / 红枫) opposite-branching growth topology, Leonardo width
+ *   continuity, collar joints, and non-crossing twigs.
+ * - Parametric 5-lobed & 7-lobed serrated palmate maple leaf silhouettes painted with
+ *   generative watercolor bleeding (Tyler Hobbs / p5.brush), tip pigment pooling (点墨),
+ *   curved petioles, and fine radiating palmate veins.
+ * - Strassmann (SIGGRAPH 1986) multi-bristle dry-brush bark & flying white (飞白).
  */
 
-export type Point2D = [number, number];
+import {
+  catmullRomSmooth,
+  computeArcLengths,
+  inkNoise,
+  mulberry32,
+  paintWatercolorWash,
+  smoothstep,
+  type Point2D,
+} from "./sumiWatercolorCore";
+
+export {
+  catmullRomSmooth,
+  computeArcLengths,
+  inkNoise,
+  mulberry32,
+  type Point2D,
+};
+
+export type MapleLeafKind =
+  | "ink-deep"
+  | "ink-mid"
+  | "ink-mist"
+  | "maple-cinnabar"
+  | "maple-amber"
+  | "maple-russet";
 
 export interface BarkMark {
   pts: Point2D[];
@@ -33,8 +58,10 @@ export interface LeafDab {
   length: number;
   width: number;
   alpha: number;
-  kind: "ink" | "bud" | "ginkgo";
-  tipBias: number;
+  kind: MapleLeafKind;
+  lobes: 5 | 7;
+  petioleLen: number;
+  squashX: number;
   seed: number;
 }
 
@@ -45,7 +72,7 @@ export interface BranchChain {
   totalLen: number;
   w0: number;
   depth: number;
-  tone: number; // 0 = foreground crisp ink, 1 = misty background wash
+  tone: number; // 0 = crisp foreground Sumi ink, 1 = diluted atmospheric background wash
 }
 
 export interface BranchGroupData {
@@ -65,89 +92,74 @@ export interface SumiBranchGraph {
   dropShootGroup: BranchGroupData;
 }
 
-export function mulberry32(seed: number): () => number {
-  let s = seed | 0;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const NOISE_PERM = (() => {
-  const r = mulberry32(12345);
-  return Float32Array.from({ length: 1024 }, () => r());
-})();
-
-function permCell(i: number, j: number): number {
-  return NOISE_PERM[(((i * 374761393) ^ (j * 668265263)) >>> 0) % 1024];
-}
-
-export function inkNoise(x: number, y = 0): number {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
-  const xf = x - xi;
-  const yf = y - yi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const a = permCell(xi, yi);
-  const b = permCell(xi + 1, yi);
-  const c = permCell(xi, yi + 1);
-  const d = permCell(xi + 1, yi + 1);
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / Math.max(1e-5, b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-export function catmullRomSmooth(
-  pts: readonly Point2D[],
-  subdivisions = 6
+/**
+ * Generates a botanically authentic 5-lobed or 7-lobed serrated palmate maple leaf
+ * polygon anchored at the petiole junction (cx, cy) and pointing along `angle`.
+ */
+export function buildPalmateMaplePoly(
+  cx: number,
+  cy: number,
+  length: number,
+  angle: number,
+  lobes: 5 | 7,
+  squashX = 0.88,
+  seed = 101
 ): Point2D[] {
-  if (pts.length <= 2) return pts.map((p) => [p[0], p[1]]);
-  const out: Point2D[] = [];
-  for (let i = 0; i < pts.length - 1; i += 1) {
-    const p0 = pts[i - 1] ?? pts[i];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2] ?? p2;
-    for (let s = 0; s < subdivisions; s += 1) {
-      const t = s / subdivisions;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const x =
-        0.5 *
-        (2 * p1[0] +
-          (-p0[0] + p2[0]) * t +
-          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 +
-          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3);
-      const y =
-        0.5 *
-        (2 * p1[1] +
-          (-p0[1] + p2[1]) * t +
-          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 +
-          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3);
-      out.push([x, y]);
-    }
-  }
-  const last = pts[pts.length - 1];
-  out.push([last[0], last[1]]);
-  return out;
-}
+  const rng = mulberry32(seed);
+  const specAnglesDeg =
+    lobes === 7 ? [-118, -76, -38, 0, 38, 76, 118] : [-102, -52, 0, 52, 102];
+  const specLens =
+    lobes === 7
+      ? [0.36, 0.64, 0.86, 1.0, 0.86, 0.64, 0.36]
+      : [0.46, 0.82, 1.0, 0.82, 0.46];
 
-export function computeArcLengths(pts: readonly Point2D[]): number[] {
-  const out: number[] = [];
-  let acc = 0;
-  for (let i = 0; i < pts.length; i += 1) {
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const pts: Point2D[] = [];
+
+  const pushLocal = (lx: number, ly: number) => {
+    const sy = ly * squashX;
+    pts.push([cx + lx * cosA - sy * sinA, cy + lx * sinA + sy * cosA]);
+  };
+
+  // Start at base stem junction
+  pushLocal(0, 0);
+
+  for (let i = 0; i < specAnglesDeg.length; i += 1) {
+    const lobeAng =
+      ((specAnglesDeg[i] + (rng() - 0.5) * 6.5) * Math.PI) / 180;
+    const lobeLen = length * specLens[i] * (0.9 + rng() * 0.22);
+    const cosL = Math.cos(lobeAng);
+    const sinL = Math.sin(lobeAng);
+    const perpX = -sinL;
+    const perpY = cosL;
+    const maxW = lobeLen * (i === 0 || i === specAnglesDeg.length - 1 ? 0.2 : 0.23);
+
     if (i > 0) {
-      acc += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      // Deep narrow V-sinus separating adjacent maple lobes
+      const prevAng = (specAnglesDeg[i - 1] * Math.PI) / 180;
+      const midAng = 0.5 * (prevAng + lobeAng);
+      const sinusR = length * (0.21 + rng() * 0.07);
+      pushLocal(Math.cos(midAng) * sinusR, Math.sin(midAng) * sinusR);
     }
-    out.push(acc);
+
+    // Left flank + subtle marginal serration tooth + acuminate apex
+    const flank1Dist = lobeLen * 0.46;
+    const flank2Dist = lobeLen * 0.72;
+    pushLocal(cosL * flank1Dist - perpX * maxW * 0.92, sinL * flank1Dist - perpY * maxW * 0.92);
+    pushLocal(cosL * (flank2Dist - lobeLen * 0.04) - perpX * maxW * 0.74, sinL * (flank2Dist - lobeLen * 0.04) - perpY * maxW * 0.74);
+    pushLocal(cosL * flank2Dist - perpX * maxW * 0.44, sinL * flank2Dist - perpY * maxW * 0.44);
+
+    // Sharp pointed maple lobe tip
+    pushLocal(cosL * lobeLen, sinL * lobeLen);
+
+    // Right flank + subtle marginal tooth down into next sinus
+    pushLocal(cosL * flank2Dist + perpX * maxW * 0.44, sinL * flank2Dist + perpY * maxW * 0.44);
+    pushLocal(cosL * (flank2Dist - lobeLen * 0.04) + perpX * maxW * 0.74, sinL * (flank2Dist - lobeLen * 0.04) + perpY * maxW * 0.74);
+    pushLocal(cosL * flank1Dist + perpX * maxW * 0.92, sinL * flank1Dist + perpY * maxW * 0.92);
   }
-  return out;
+
+  return pts;
 }
 
 function segmentsCross(
@@ -183,6 +195,7 @@ interface LimbGrowOptions {
   hold: number;
   minY?: number;
   minX?: number;
+  maxY?: number;
 }
 
 function growLimb(
@@ -208,12 +221,16 @@ function growLimb(
     a +=
       Math.sign(downDelta) * Math.min(Math.abs(downDelta), sag) +
       (r() - 0.5) * opts.jitter +
-      (r() < 0.28 ? (r() - 0.5) * opts.kink : 0);
+      (r() < 0.3 ? (r() - 0.5) * opts.kink : 0);
     let nx = pts[k - 1][0] + Math.cos(a) * stepLen;
     let ny = pts[k - 1][1] + Math.sin(a) * stepLen;
     if (opts.minY !== undefined && ny < opts.minY) {
       ny = opts.minY + (opts.minY - ny) * 0.22;
       a += 0.14;
+    }
+    if (opts.maxY !== undefined && ny > opts.maxY) {
+      ny = opts.maxY - (ny - opts.maxY) * 0.2;
+      a -= 0.12;
     }
     if (opts.minX !== undefined && nx < opts.minX) {
       nx = opts.minX + (opts.minX - nx) * 0.2;
@@ -264,100 +281,125 @@ function sampleChainAt(
   };
 }
 
-function populateClustersForChain(
+function chooseMapleLeafKind(
+  rng: () => number,
+  tone: number,
+  rightness: number
+): MapleLeafKind {
+  if (tone > 0.5) {
+    return rng() < 0.8 ? "ink-mist" : "maple-russet";
+  }
+  const roll = rng();
+  // Balanced breathable Sumi-e ratio: ~70% luminous ink washes, ~30% Song autumn maple accents
+  if (roll < 0.24) return rightness > 0.55 ? "ink-deep" : "ink-mid";
+  if (roll < 0.52) return "ink-mid";
+  if (roll < 0.7) return "ink-mist";
+  if (roll < 0.84) return "maple-cinnabar";
+  if (roll < 0.93) return "maple-amber";
+  return "maple-russet";
+}
+
+function populateMapleCanopyForChain(
   ch: BranchChain,
   rng: () => number,
   width: number,
   height: number,
   scale: number,
-  allowGinkgo: boolean,
   outLeaves: LeafDab[],
-  outMoss: MossDot[],
-  ginkgoBudget: { remaining: number }
+  outMoss: MossDot[]
 ): void {
-  const safeTopMinY = Math.max(54, height * 0.165);
+  const safeTopMinY = Math.max(66, height * 0.205);
 
-  // 点苔 (Moss dots) tucked along knots & bends
+  // Moss dots (点苔) restrained along gnarled bends & collars
   if (ch.depth <= 1 && ch.tone < 0.5) {
-    const dotCount = ch.depth === 0 ? 7 : 3;
+    const dotCount = ch.depth === 0 ? 6 : 2;
     for (let m = 0; m < dotCount; m += 1) {
       const u =
-        ch.depth === 0 ? 0.12 + m * 0.115 + rng() * 0.03 : 0.2 + m * 0.25;
+        ch.depth === 0 ? 0.12 + m * 0.125 + rng() * 0.03 : 0.26 + m * 0.34;
       const sample = sampleChainAt(ch, Math.min(0.92, u));
-      if (sample.x < width - 24 && sample.y < safeTopMinY) continue;
+      if (sample.x < width - 26 && sample.y < safeTopMinY) continue;
       const side = rng() < 0.5 ? -1 : 1;
       const normAngle = sample.angle + (side * Math.PI) / 2;
-      const off = sample.w * (0.28 + rng() * 0.22);
+      const off = sample.w * (0.28 + rng() * 0.24);
       outMoss.push({
         x: sample.x + Math.cos(normAngle) * off,
         y: sample.y + Math.sin(normAngle) * off,
-        rx: (1.7 + rng() * 1.6) * scale,
-        ry: (1.1 + rng() * 1.1) * scale,
+        rx: (1.4 + rng() * 1.3) * scale,
+        ry: (0.95 + rng() * 0.9) * scale,
         angle: sample.angle + (rng() - 0.5) * 0.7,
-        alpha: 0.72 + rng() * 0.22,
+        alpha: 0.72 + rng() * 0.2,
       });
     }
   }
 
-  // 攒三聚五: organic teardrop / rounded ink-wash foliage dabs (点叶) with breathable spacing
+  // Opposite / spaced palmate maple sprays along twigs with crisp negative space (疏朗留白)
   if (ch.depth < 1) return;
 
   const anchorUs =
-    ch.depth === 1 ? [0.64, 0.96] : ch.depth === 2 ? [0.48, 0.94] : [0.46, 0.92];
+    ch.depth === 1 ? [0.95] : ch.depth === 2 ? [0.54, 0.96] : [0.58, 0.95];
 
   for (let aIdx = 0; aIdx < anchorUs.length; aIdx += 1) {
-    const u = Math.min(0.98, anchorUs[aIdx] + (rng() - 0.5) * 0.06);
+    const u = Math.min(0.98, anchorUs[aIdx] + (rng() - 0.5) * 0.04);
     const sample = sampleChainAt(ch, u);
-    if (sample.x < width - 26 && sample.y < safeTopMinY + 2) continue;
+    if (sample.x < width - 28 && sample.y < safeTopMinY + 6) continue;
+    if (sample.y > height * 0.82) continue;
 
-    // Proximity gradient: darker velvety ink near upper-right edge, airier dilute ink outward
     const rightness = Math.max(0, Math.min(1, sample.x / width));
-    const depthFade = ch.tone > 0.5 ? 0.34 : 0.42 + rightness * 0.44 - ch.depth * 0.05;
+    const isTerminal = aIdx === anchorUs.length - 1;
+    // 2 opposite leaves or 3 splayed terminal fan — restrained to avoid heavy dark clumping
+    const count = isTerminal ? (rng() < 0.52 ? 3 : 2) : 2;
+    const baseSpread = isTerminal ? 0.95 : 1.15;
 
-    if (
-      allowGinkgo &&
-      aIdx === anchorUs.length - 1 &&
-      ginkgoBudget.remaining > 0 &&
-      u > 0.85 &&
-      sample.x > width * 0.32 &&
-      sample.y > safeTopMinY + 24 * scale
-    ) {
-      ginkgoBudget.remaining -= 1;
-      outLeaves.push({
-        x: sample.x + (rng() - 0.5) * 3 * scale,
-        y: sample.y + (rng() - 0.5) * 3 * scale,
-        angle: sample.angle + (rng() - 0.5) * 0.65,
-        length: (14 + rng() * 4) * scale,
-        width: (13 + rng() * 3) * scale,
-        alpha: 0.88,
-        kind: "ginkgo",
-        tipBias: 0,
-        seed: Math.floor(rng() * 1e6),
-      });
-    }
-
-    const count = aIdx === anchorUs.length - 1 ? 3 + Math.floor(rng() * 2) : 2 + Math.floor(rng() * 2);
     for (let k = 0; k < count; k += 1) {
-      const fanSpread = (k - (count - 1) / 2) * (0.52 + rng() * 0.22);
-      const leafAngle = sample.angle + fanSpread + (rng() - 0.5) * 0.32;
-      const isBud = aIdx === 0 && k === 0 && rng() < 0.35;
+      const pairIdx =
+        count === 2 ? (k === 0 ? -0.62 : 0.62) : (k - 1) * 0.95;
+      let fanAngle = sample.angle + pairIdx * baseSpread + (rng() - 0.5) * 0.24;
 
-      // Painterly teardrop ink dabs (9–16.5px × 4.6–8.2px) rather than narrow bamboo spikes
-      const len = (isBud ? 4.5 + rng() * 2.5 : 9.2 + rng() * 7.2) * scale;
-      const wid = (isBud ? 2.6 + rng() * 1.1 : 4.6 + rng() * 3.6) * scale;
+      const kind = chooseMapleLeafKind(rng, ch.tone, rightness);
+      const len =
+        (isTerminal ? 17 + rng() * 8.5 : 13 + rng() * 6.0) *
+        scale *
+        (ch.depth === 3 ? 0.88 : 1);
+      const wid = len * (0.9 + rng() * 0.12);
+      const petioleLen = (5.0 + rng() * 4.5) * scale;
+
+      // Hard clearance guard so NO maple leaf tip ever reaches TopNav text ("ALL 16 PROJECTS" / ⌘K)
+      const reach = len + petioleLen;
+      const tipY = sample.y + Math.sin(fanAngle) * reach;
+      if (sample.x < width - 28 && tipY < 58) {
+        if (sample.y < 68) continue;
+        // Reflect upward-pointing leaves near the top border gently downward/outward
+        fanAngle = Math.sin(fanAngle) < 0 ? -fanAngle : fanAngle;
+        if (sample.y + Math.sin(fanAngle) * reach < 58) continue;
+      }
+
+      // Skip overcrowded leaves too close to existing leaves
+      const cxApprox = sample.x + Math.cos(fanAngle) * (petioleLen + len * 0.45);
+      const cyApprox = sample.y + Math.sin(fanAngle) * (petioleLen + len * 0.45);
+      const tooCrowded = outLeaves.some((prev) => {
+        const prevReach = prev.petioleLen + prev.length * 0.45;
+        const px = prev.x + Math.cos(prev.angle) * prevReach;
+        const py = prev.y + Math.sin(prev.angle) * prevReach;
+        return Math.hypot(cxApprox - px, cyApprox - py) < len * 0.56;
+      });
+      if (tooCrowded) continue;
+
+      const baseAlpha =
+        ch.tone > 0.5
+          ? 0.28 + rng() * 0.12
+          : 0.52 + rightness * 0.22 - k * 0.04;
 
       outLeaves.push({
-        x: sample.x + Math.cos(leafAngle) * (1.8 + rng() * 3.2) * scale,
-        y: sample.y + Math.sin(leafAngle) * (1.8 + rng() * 3.2) * scale,
-        angle: leafAngle,
+        x: sample.x,
+        y: sample.y,
+        angle: fanAngle,
         length: len,
         width: wid,
-        alpha: Math.max(
-          0.26,
-          Math.min(0.92, depthFade - k * 0.07 + (rng() - 0.5) * 0.16)
-        ),
-        kind: isBud ? "bud" : "ink",
-        tipBias: rng() < 0.5 ? -0.32 : 0.32,
+        alpha: Math.max(0.28, Math.min(0.8, baseAlpha)),
+        kind,
+        lobes: len > 20 * scale && rng() < 0.4 ? 7 : 5,
+        petioleLen,
+        squashX: 0.75 + rng() * 0.22,
         seed: Math.floor(rng() * 1e6),
       });
     }
@@ -369,16 +411,16 @@ function buildBarkMarksForChain(
   rng: () => number,
   scale: number
 ): BarkMark[] {
-  if (ch.w0 < 5.5 * scale || ch.tone > 0.5) return [];
+  if (ch.w0 < 5.0 * scale || ch.tone > 0.5) return [];
   const marks: BarkMark[] = [];
   for (let u = 0.08; u < 0.72; u += 0.08 + rng() * 0.06) {
     const sample = sampleChainAt(ch, u);
     const normA = sample.angle + Math.PI / 2;
-    const span = sample.w * (0.42 + rng() * 0.28);
-    const offset = (rng() - 0.5) * sample.w * 0.34;
+    const span = sample.w * (0.4 + rng() * 0.28);
+    const offset = (rng() - 0.5) * sample.w * 0.32;
     const cx = sample.x + Math.cos(normA) * offset;
     const cy = sample.y + Math.sin(normA) * offset;
-    const tangLen = (4 + rng() * 6) * scale;
+    const tangLen = (4 + rng() * 5.5) * scale;
     marks.push({
       pts: [
         [
@@ -386,60 +428,63 @@ function buildBarkMarksForChain(
           cy - Math.sin(sample.angle) * tangLen * 0.5,
         ],
         [
-          cx + Math.cos(normA) * span * 0.24,
-          cy + Math.sin(normA) * span * 0.24,
+          cx + Math.cos(normA) * span * 0.22,
+          cy + Math.sin(normA) * span * 0.22,
         ],
         [
           cx + Math.cos(sample.angle) * tangLen * 0.5,
           cy + Math.sin(sample.angle) * tangLen * 0.5,
         ],
       ],
-      width: (0.75 + rng() * 0.7) * scale,
-      alpha: 0.34 + rng() * 0.24,
+      width: (0.72 + rng() * 0.65) * scale,
+      alpha: 0.34 + rng() * 0.22,
     });
   }
   return marks;
 }
 
 /**
- * Generates a compact, gnarly Chinese Sumi-e plum/mountain-shrub bough anchored cleanly
- * in the upper-right sky zone — clear of the Earth globe on the left and (⌘K) pill above.
+ * Generates an articulated Chinese Sumi-e Japanese Maple (Acer palmatum / 水墨丹枫折枝)
+ * graph in the upper-right sky zone, keeping clear of (⌘K) pill, Earth, and right card.
  */
 export function generateSumiBranchGraph(
-  width = 400,
-  height = 320,
-  seed = 202618
+  width = 420,
+  height = 340,
+  seed = 202629
 ): SumiBranchGraph {
   const rng = mulberry32(seed);
-  const scale = Math.max(0.58, Math.min(1.15, Math.min(width / 400, height / 320)));
-  const safeTopMinY = Math.max(54, Math.round(height * 0.175));
-  const safeLeftMinX = width * 0.16;
+  const scale = Math.max(
+    0.58,
+    Math.min(1.15, Math.min(width / 420, height / 340))
+  );
+  const safeTopMinY = Math.max(66, Math.round(height * 0.205));
+  const safeLeftMinX = Math.max(46, width * 0.155);
+  const safeMaxY = height * 0.82;
 
-  // Root entry carefully below TopNav right utility pills
+  // Root enters cleanly below TopNav utility pills on upper-right edge
   const rootX = width + 8 * scale;
-  const rootY = Math.max(safeTopMinY + 6 * scale, height * 0.205);
+  const rootY = Math.max(safeTopMinY + 2 * scale, height * 0.22);
 
-  // Gnarled calligraphic bends (折笔顿挫: organic dip, knot lift, upward-left crest, iron-wire tip)
+  // Expressive gnarled maple main bough: angular bend -> slight arch -> graceful tapering reach
   const trunkControlPts: Point2D[] = [
     [rootX, rootY],
-    [width * 0.84, rootY + height * 0.08],
-    [width * 0.69, rootY + height * 0.055],
-    [width * 0.55, rootY + height * 0.16],
-    [width * 0.41, rootY + height * 0.205],
-    [width * 0.31, rootY + height * 0.155],
-    [width * 0.22, rootY + height * 0.215],
+    [width * 0.85, rootY + height * 0.08],
+    [width * 0.71, rootY + height * 0.055],
+    [width * 0.56, rootY + height * 0.14],
+    [width * 0.42, rootY + height * 0.175],
+    [width * 0.31, rootY + height * 0.145],
+    [width * 0.22, rootY + height * 0.2],
   ];
-  const trunkW0 = 11.4 * scale;
+  const trunkW0 = 10.6 * scale;
   const mainBough = createChain(trunkControlPts, trunkW0, 0, 0, {
     flare: 0.12,
-    hold: 0.6,
+    hold: 0.58,
     endRatio: 0.05,
   });
 
   const allChainsForCrossCheck: BranchChain[] = [mainBough];
-  const ginkgoBudget = { remaining: 2 };
 
-  const expandSubGroup = (
+  const expandOppositeMapleGroup = (
     pivotU: number,
     baseAngles: number[],
     baseLenScales: number[],
@@ -456,121 +501,123 @@ export function generateSumiBranchGraph(
 
     for (let i = 0; i < baseAngles.length; i += 1) {
       const ang = baseAngles[i];
-      const len = mainBough.totalLen * (baseLenScales[i] ?? 0.3);
-      const w0 = Math.min(fork.w * parentWidthCap, len * 0.064);
+      const len = mainBough.totalLen * (baseLenScales[i] ?? 0.28);
+      const w0 = Math.min(fork.w * parentWidthCap, len * 0.06);
       const pts1 = growLimb(rng, fork.x, fork.y, ang, len, w0, {
         steps: 8,
         gravity: gravityBase,
-        stiffness: 6.5 * scale,
+        stiffness: 6.2 * scale,
         jitter: 0.14,
-        kink: 0.25,
+        kink: 0.26,
         hold: 0.58,
         minY: safeTopMinY,
+        maxY: safeMaxY,
         minX: safeLeftMinX,
       });
 
       const limb1 = createChain(pts1, w0, 1, tone, {
         flare: collarScale,
-        hold: 0.62,
+        hold: 0.6,
         endRatio: 0.08,
       });
       allChainsForCrossCheck.push(limb1);
       chains.push(limb1);
       barkMarks.push(...buildBarkMarksForChain(limb1, rng, scale));
 
-      const d2Us = [0.36, 0.64];
-      let side = i % 2 === 0 ? -1 : 1;
-      for (let j = 0; j < d2Us.length; j += 1) {
-        const u2 = d2Us[j];
+      // Acer palmatum opposite / sub-opposite secondary twig pairs (对生分枝)
+      const pairUs = [0.38, 0.42, 0.7, 0.74];
+      const pairSides = [-1, 1, -1, 1];
+      for (let j = 0; j < pairUs.length; j += 1) {
+        const u2 = pairUs[j];
+        const sd = pairSides[j];
         const p2 = sampleChainAt(limb1, u2);
-        const len2 = limb1.totalLen * (0.48 - j * 0.08) * (0.85 + rng() * 0.24);
-        const w2 = Math.min(p2.w * 0.74, len2 * 0.056);
+        const len2 =
+          limb1.totalLen *
+          (j < 2 ? 0.42 : 0.34) *
+          (0.86 + rng() * 0.22);
+        const w2 = Math.min(p2.w * 0.7, len2 * 0.052);
+        const candidateAngle =
+          p2.angle + sd * (0.46 + (rng() - 0.5) * 0.14);
 
-        let pts2: Point2D[] | null = null;
-        for (const sd of [side, -side]) {
-          const a2 = p2.angle + sd * (0.42 - 0.1 * u2 + (rng() - 0.5) * 0.16);
-          const candidate = growLimb(rng, p2.x, p2.y, a2, len2, w2, {
-            steps: 6,
-            gravity: gravityBase * 0.85,
-            stiffness: 5.2 * scale,
-            jitter: 0.13,
-            kink: 0.2,
-            hold: 0.6,
-            minY: safeTopMinY,
-            minX: safeLeftMinX * 0.92,
-          });
-          if (!segmentsCross(candidate, allChainsForCrossCheck, limb1)) {
-            pts2 = candidate;
-            break;
-          }
-        }
-        side = -side;
-        if (!pts2) continue;
+        const pts2 = growLimb(rng, p2.x, p2.y, candidateAngle, len2, w2, {
+          steps: 5,
+          gravity: gravityBase * 0.78,
+          stiffness: 5.0 * scale,
+          jitter: 0.11,
+          kink: 0.18,
+          hold: 0.62,
+          minY: safeTopMinY,
+          maxY: safeMaxY,
+          minX: safeLeftMinX * 0.94,
+        });
+        if (segmentsCross(pts2, allChainsForCrossCheck, limb1)) continue;
 
         const limb2 = createChain(pts2, w2, 2, tone, {
-          flare: 0.18,
+          flare: 0.16,
           hold: 0.66,
           endRatio: 0.12,
         });
         chains.push(limb2);
 
-        if (j === 1) {
-          const p3 = sampleChainAt(limb2, 0.52 + rng() * 0.14);
-          const len3 = limb2.totalLen * (0.48 + rng() * 0.16);
-          const w3 = Math.min(p3.w * 0.72, 1.35 * scale);
-          const a3 = p3.angle + side * (0.34 + (rng() - 0.5) * 0.18);
-          const pts3 = growLimb(rng, p3.x, p3.y, a3, len3, w3, {
-            steps: 5,
-            gravity: gravityBase * 0.7,
-            stiffness: 4.0 * scale,
-            jitter: 0.12,
-            kink: 0.16,
-            hold: 0.7,
-            minY: safeTopMinY,
-            minX: safeLeftMinX * 0.9,
-          });
+        if (j === 2) {
+          const p3 = sampleChainAt(limb2, 0.56);
+          const len3 = limb2.totalLen * (0.5 + rng() * 0.14);
+          const w3 = Math.min(p3.w * 0.72, 1.3 * scale);
+          const pts3 = growLimb(
+            rng,
+            p3.x,
+            p3.y,
+            p3.angle - sd * 0.36,
+            len3,
+            w3,
+            {
+              steps: 4,
+              gravity: gravityBase * 0.6,
+              stiffness: 4.0 * scale,
+              jitter: 0.1,
+              kink: 0.14,
+              hold: 0.7,
+              minY: safeTopMinY,
+              maxY: safeMaxY,
+              minX: safeLeftMinX * 0.92,
+            }
+          );
           const limb3 = createChain(pts3, w3, 3, tone, {
-            flare: 0.12,
+            flare: 0.1,
             hold: 0.72,
             endRatio: 0.18,
           });
           chains.push(limb3);
-          populateClustersForChain(
+          populateMapleCanopyForChain(
             limb3,
             rng,
             width,
             height,
             scale,
-            tone < 0.5,
             leaves,
-            mossDots,
-            ginkgoBudget
+            mossDots
           );
         }
 
-        populateClustersForChain(
+        populateMapleCanopyForChain(
           limb2,
           rng,
           width,
           height,
           scale,
-          tone < 0.5,
           leaves,
-          mossDots,
-          ginkgoBudget
+          mossDots
         );
       }
 
-      populateClustersForChain(
+      populateMapleCanopyForChain(
         limb1,
         rng,
         width,
         height,
         scale,
-        tone < 0.5,
         leaves,
-        mossDots,
-        ginkgoBudget
+        mossDots
       );
     }
 
@@ -583,7 +630,7 @@ export function generateSumiBranchGraph(
     };
   };
 
-  // Group 1: Main bough + crisp upper tip twig
+  // Group 1: Main maple bough + crisp apical crown spray
   const trunkGroup: BranchGroupData = {
     pivot: { x: rootX, y: rootY },
     chains: [mainBough],
@@ -591,107 +638,113 @@ export function generateSumiBranchGraph(
     mossDots: [],
     barkMarks: buildBarkMarksForChain(mainBough, rng, scale),
   };
-  populateClustersForChain(
+  populateMapleCanopyForChain(
     mainBough,
     rng,
     width,
     height,
     scale,
-    false,
     trunkGroup.leaves,
-    trunkGroup.mossDots,
-    ginkgoBudget
+    trunkGroup.mossDots
   );
 
-  const crownEnd = expandSubGroup(
+  const crownEnd = expandOppositeMapleGroup(
     0.72,
-    [Math.PI * 1.1],
-    [0.24],
+    [Math.PI * 1.09, Math.PI * 0.94],
+    [0.24, 0.18],
     0.66,
-    0.16,
-    0.1,
+    0.15,
+    0.08,
     0
   );
   trunkGroup.chains.push(...crownEnd.chains);
   trunkGroup.leaves.push(...crownEnd.leaves);
   trunkGroup.mossDots.push(...crownEnd.mossDots);
 
-  // Group 2: Sweeping upper-left & outward ascending forks (acute 25°–48° angle, no thick elbow)
-  const midLimbGroup = expandSubGroup(
-    0.43,
-    [Math.PI * 1.08, Math.PI * 0.92],
-    [0.34, 0.26],
-    0.68,
-    0.2,
-    0.11,
+  // Group 2: Mid spreading opposite maple sprays (sweeping horizontally left-up & left-down)
+  const midLimbGroup = expandOppositeMapleGroup(
+    0.45,
+    [Math.PI * 1.12, Math.PI * 0.9],
+    [0.32, 0.25],
+    0.66,
+    0.18,
+    0.09,
     0
   );
 
-  // Group 3: Slender gently arching lower-left & lower-right balance twigs (zero 90° straight drops!)
-  const dropShootGroup = expandSubGroup(
-    0.25,
-    [Math.PI * 0.8, Math.PI * 0.68],
-    [0.31, 0.2],
-    0.55,
-    0.16,
-    0.16,
+  // Group 3: Slender cascading lower-right balancing maple twig (gently arching down-left)
+  const dropShootGroup = expandOppositeMapleGroup(
+    0.26,
+    [Math.PI * 0.81, Math.PI * 0.68],
+    [0.3, 0.21],
+    0.54,
+    0.14,
+    0.14,
     0
   );
 
-  // Group 4: Distant pale-ink recessed branches (淡墨护枝 — organic undulating contour)
-  const backPts: Point2D[] = [
-    [width + 8 * scale, safeTopMinY - 2 * scale],
-    [width * 0.86, safeTopMinY + height * 0.052],
-    [width * 0.73, safeTopMinY + height * 0.032],
-    [width * 0.58, safeTopMinY + height * 0.088],
-    [width * 0.48, safeTopMinY + height * 0.072],
+  // Group 4: Diluted misty distant maple spur (淡墨远枝 — organic arched fork deeper behind main canopy)
+  const backAnchor = sampleChainAt(mainBough, 0.36);
+  const backForkPts: Point2D[] = [
+    [backAnchor.x, backAnchor.y],
+    [backAnchor.x - width * 0.1, backAnchor.y + height * 0.075],
+    [backAnchor.x - width * 0.19, backAnchor.y + height * 0.06],
+    [backAnchor.x - width * 0.27, backAnchor.y + height * 0.12],
   ];
-  const backMain = createChain(backPts, 6.0 * scale, 0, 1, {
-    flare: 0.1,
-    hold: 0.64,
-    endRatio: 0.12,
+  const backMain = createChain(backForkPts, 3.6 * scale, 1, 1, {
+    flare: 0.12,
+    hold: 0.66,
+    endRatio: 0.16,
   });
-  const backFork = sampleChainAt(backMain, 0.52);
+  const backSubSample = sampleChainAt(backMain, 0.6);
   const backSubPts = growLimb(
     rng,
-    backFork.x,
-    backFork.y,
-    Math.PI * 0.92,
-    105 * scale,
-    2.1 * scale,
+    backSubSample.x,
+    backSubSample.y,
+    Math.PI * 0.88,
+    68 * scale,
+    1.5 * scale,
     {
-      steps: 6,
-      gravity: 0.14,
-      stiffness: 6.0 * scale,
-      jitter: 0.12,
-      kink: 0.14,
-      hold: 0.64,
-      minY: safeTopMinY - 2 * scale,
-      minX: safeLeftMinX * 1.1,
+      steps: 5,
+      gravity: 0.12,
+      stiffness: 5.5 * scale,
+      jitter: 0.13,
+      kink: 0.16,
+      hold: 0.66,
+      minY: safeTopMinY,
+      maxY: safeMaxY,
+      minX: safeLeftMinX * 1.25,
     }
   );
-  const backSub = createChain(backSubPts, 2.1 * scale, 1, 1, {
-    flare: 0.18,
-    hold: 0.68,
-    endRatio: 0.15,
+  const backSub = createChain(backSubPts, 1.5 * scale, 2, 1, {
+    flare: 0.14,
+    hold: 0.7,
+    endRatio: 0.16,
   });
   const backGroup: BranchGroupData = {
-    pivot: { x: width + 8 * scale, y: safeTopMinY - 4 * scale },
+    pivot: { x: backAnchor.x, y: backAnchor.y },
     chains: [backMain, backSub],
     leaves: [],
     mossDots: [],
     barkMarks: [],
   };
-  populateClustersForChain(
+  populateMapleCanopyForChain(
+    backMain,
+    rng,
+    width,
+    height,
+    scale,
+    backGroup.leaves,
+    backGroup.mossDots
+  );
+  populateMapleCanopyForChain(
     backSub,
     rng,
     width,
     height,
     scale,
-    false,
     backGroup.leaves,
-    backGroup.mossDots,
-    ginkgoBudget
+    backGroup.mossDots
   );
 
   return {
@@ -748,16 +801,16 @@ function paintHairyBranch(
   if (n < 2) return;
 
   const r = mulberry32(seed);
-  const rgb = tone > 0.5 ? "64, 62, 58" : "22, 22, 20";
-  const baseAlpha = tone > 0.5 ? 0.3 : 0.84;
+  const rgb = tone > 0.5 ? "72, 69, 64" : "22, 22, 20";
+  const baseAlpha = tone > 0.5 ? 0.26 : 0.84;
 
-  // Pass 1: Two-stage soft capillary wet-ink under-wash
-  const haloPath = buildContourPath(chain, 1.24, seed * 0.13);
-  ctx.fillStyle = `rgba(${rgb}, ${tone > 0.5 ? 0.045 : 0.1})`;
+  // Soft two-stage capillary wet-ink under-wash
+  const haloPath = buildContourPath(chain, 1.22, seed * 0.13);
+  ctx.fillStyle = `rgba(${rgb}, ${tone > 0.5 ? 0.04 : 0.095})`;
   ctx.fill(haloPath);
 
   const midWashPath = buildContourPath(chain, 0.96, seed * 0.19 + 3.1);
-  ctx.fillStyle = `rgba(${rgb}, ${tone > 0.5 ? 0.1 : 0.25})`;
+  ctx.fillStyle = `rgba(${rgb}, ${tone > 0.5 ? 0.09 : 0.24})`;
   ctx.fill(midWashPath);
 
   const normals: Point2D[] = pts.map((_, i) => {
@@ -767,12 +820,11 @@ function paintHairyBranch(
     return [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
   });
 
-  // Pass 2: Strassmann Bristle Strands — pigment pooling on rims + dry-brush flying white (飞白)
-  const bristles = Math.max(7, Math.min(28, Math.round(w0 * 2.1)));
-  const dryFrom = tone > 0.5 ? 0.2 : 0.3;
-  const dryness = tone > 0.5 ? 0.44 : 0.58;
-  const tipSide = tone > 0.5 ? 0.12 : 0.44;
-  const streakScale = Math.max(24, totalLen * 0.2);
+  const bristles = Math.max(7, Math.min(26, Math.round(w0 * 2.1)));
+  const dryFrom = tone > 0.5 ? 0.22 : 0.3;
+  const dryness = tone > 0.5 ? 0.42 : 0.58;
+  const tipSide = tone > 0.5 ? 0.12 : 0.42;
+  const streakScale = Math.max(22, totalLen * 0.2);
 
   interface RunSample {
     x: number;
@@ -831,7 +883,7 @@ function paintHairyBranch(
       const idx = Math.round((j / (stops - 1)) * (run.length - 1));
       grad.addColorStop(
         Math.min(1, Math.max(0, d[idx] / len)),
-        `rgba(${rgb}, ${Math.min(0.95, Math.max(0.05, run[idx].a)).toFixed(3)})`
+        `rgba(${rgb}, ${Math.min(0.94, Math.max(0.04, run[idx].a)).toFixed(3)})`
       );
     }
     ctx.fillStyle = grad;
@@ -844,8 +896,8 @@ function paintHairyBranch(
     const dryAt = dryFrom + (1 - dryFrom) * (0.18 + 0.82 * r()) * (0.5 + 0.5 * load);
     const edgeRim = Math.pow(Math.abs(v), 4);
     const side = tipSide * v;
-    const sideInk = 1 + 0.6 * side;
-    const sideDry = 1 - 0.55 * side;
+    const sideInk = 1 + 0.58 * side;
+    const sideDry = 1 - 0.52 * side;
     const bristleSeed = r() * 973;
 
     let run: RunSample[] = [];
@@ -882,7 +934,7 @@ function paintHairyBranch(
         Math.max(0.14, sideInk) *
         load *
         edgePool *
-        (1 - 0.28 * t) *
+        (1 - 0.26 * t) *
         (0.5 / Math.max(1, bristles / 7));
 
       const widAtI = widths[i];
@@ -894,71 +946,151 @@ function paintHairyBranch(
         nx: normals[i][0],
         ny: normals[i][1],
         hw,
-        a: Math.min(0.76, alpha * (bristles * 0.16)),
+        a: Math.min(0.74, alpha * (bristles * 0.16)),
       });
     }
     flushRun(run, startOpen, false);
   }
 }
 
+function resolveMaplePalette(kind: MapleLeafKind): {
+  baseRgb: string;
+  tipRgb: string;
+  veinRgb: string;
+  stemRgb: string;
+} {
+  switch (kind) {
+    case "maple-cinnabar":
+      return {
+        baseRgb: "194, 88, 58",
+        tipRgb: "162, 42, 32",
+        veinRgb: "108, 28, 22",
+        stemRgb: "58, 34, 28",
+      };
+    case "maple-amber":
+      return {
+        baseRgb: "208, 138, 56",
+        tipRgb: "178, 86, 36",
+        veinRgb: "118, 62, 24",
+        stemRgb: "64, 42, 28",
+      };
+    case "maple-russet":
+      return {
+        baseRgb: "152, 72, 48",
+        tipRgb: "112, 42, 30",
+        veinRgb: "74, 32, 24",
+        stemRgb: "48, 30, 26",
+      };
+    case "ink-mist":
+      return {
+        baseRgb: "92, 88, 82",
+        tipRgb: "64, 62, 58",
+        veinRgb: "48, 46, 42",
+        stemRgb: "54, 52, 48",
+      };
+    case "ink-mid":
+      return {
+        baseRgb: "52, 50, 46",
+        tipRgb: "28, 27, 25",
+        veinRgb: "20, 20, 18",
+        stemRgb: "30, 28, 26",
+      };
+    case "ink-deep":
+    default:
+      return {
+        baseRgb: "36, 35, 33",
+        tipRgb: "18, 18, 16",
+        veinRgb: "16, 16, 14",
+        stemRgb: "24, 23, 21",
+      };
+  }
+}
+
 /**
- * Loaded-brush two-tone rounded teardrop leaf dab (点叶 + 点墨).
+ * Paints an authentic Sumi-e 5- or 7-lobed serrated maple leaf with curved petiole,
+ * generative watercolor bleed (preserving deep clefts), tip pigment pooling, and palmate veins.
  */
-function paintLoadedInkLeaf(
+export function paintWatercolorMapleLeaf(
   ctx: CanvasRenderingContext2D,
   leaf: LeafDab,
-  rgb: string
+  scaleFactor = 1
 ): void {
-  const reso = 14;
-  const seedOff = (leaf.seed % 997) * 0.07;
+  const palette = resolveMaplePalette(leaf.kind);
   const cosA = Math.cos(leaf.angle);
   const sinA = Math.sin(leaf.angle);
+  const baseCx = leaf.x + cosA * leaf.petioleLen;
+  const baseCy = leaf.y + sinA * leaf.petioleLen;
 
-  const buildProfile = (scaleW: number, skewY: number) => {
-    const left: Point2D[] = [];
-    const right: Point2D[] = [];
-    for (let i = 0; i <= reso; i += 1) {
-      const t = i / reso;
-      // Rounder painterly teardrop belly peaking near t=0.32 and tapering smoothly to tip
-      const env =
-        Math.pow(Math.sin(t * Math.PI), 0.62) * Math.pow(1 - t * 0.28, 0.45);
-      const nMod = 0.8 + 0.4 * inkNoise(t * 2.4, seedOff);
-      const lx = t * leaf.length;
-      const hw = (leaf.width * scaleW * env * nMod) / 2;
-      const cOffset = leaf.width * skewY * Math.sin(t * Math.PI);
-      left.push([
-        leaf.x + lx * cosA - (cOffset + hw) * sinA,
-        leaf.y + lx * sinA + (cOffset + hw) * cosA,
-      ]);
-      right.push([
-        leaf.x + lx * cosA - (cOffset - hw) * sinA,
-        leaf.y + lx * sinA + (cOffset - hw) * cosA,
-      ]);
-    }
-    const p = new Path2D();
-    p.moveTo(leaf.x, leaf.y);
-    for (let i = 1; i < left.length; i += 1) p.lineTo(left[i][0], left[i][1]);
-    for (let i = right.length - 1; i >= 0; i -= 1) p.lineTo(right[i][0], right[i][1]);
-    p.closePath();
-    return p;
-  };
+  // 1. Slender curved maple petiole (叶柄) connecting twig fork to palmate leaf base
+  if (leaf.petioleLen > 0.8) {
+    const midX = 0.5 * (leaf.x + baseCx) - sinA * (leaf.petioleLen * 0.22);
+    const midY = 0.5 * (leaf.y + baseCy) + cosA * (leaf.petioleLen * 0.22);
+    ctx.save();
+    ctx.strokeStyle = `rgba(${palette.stemRgb}, ${Math.min(0.82, leaf.alpha * 0.92).toFixed(3)})`;
+    ctx.lineWidth = Math.max(0.55, 0.78 * scaleFactor);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(leaf.x, leaf.y);
+    ctx.quadraticCurveTo(midX, midY, baseCx, baseCy);
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  // Pale wet-ink watercolor belly
-  const outerPath = buildProfile(1.0, leaf.tipBias * 0.14);
-  ctx.fillStyle = `rgba(${rgb}, ${(leaf.alpha * 0.54).toFixed(3)})`;
-  ctx.fill(outerPath);
+  // 2. Botanical serrated 5/7-lobed silhouette
+  const poly = buildPalmateMaplePoly(
+    baseCx,
+    baseCy,
+    leaf.length,
+    leaf.angle,
+    leaf.lobes,
+    leaf.squashX,
+    leaf.seed
+  );
 
-  // Darker ink-loaded spine/tip core (点墨)
-  const corePath = buildProfile(0.56, leaf.tipBias * 0.28);
-  ctx.fillStyle = `rgba(${rgb}, ${(leaf.alpha * 0.78).toFixed(3)})`;
-  ctx.fill(corePath);
+  // 3. Luminous watercolor wash (preserves deep V-clefts & airy Sumi layering without murkiness)
+  const bleedPx = Math.max(0.45, Math.min(1.05, leaf.length * 0.042));
+  paintWatercolorWash(ctx, poly, {
+    rgb: palette.baseRgb,
+    alpha: leaf.alpha * 0.74,
+    bleedPx,
+    layers: 4,
+    iterations: 1,
+    seed: leaf.seed,
+    wetRim: 0.52,
+  });
+
+  // 4. Fine radiating palmate leaf veins (掌状叶脉) from base toward every lobe apex
+  ctx.save();
+  const veinAnglesDeg =
+    leaf.lobes === 7 ? [-118, -76, -38, 0, 38, 76, 118] : [-102, -52, 0, 52, 102];
+  const veinLens =
+    leaf.lobes === 7
+      ? [0.28, 0.52, 0.72, 0.84, 0.72, 0.52, 0.28]
+      : [0.36, 0.68, 0.84, 0.68, 0.36];
+
+  ctx.strokeStyle = `rgba(${palette.veinRgb}, ${(leaf.alpha * 0.42).toFixed(3)})`;
+  ctx.lineWidth = Math.max(0.4, 0.55 * scaleFactor);
+  ctx.lineCap = "round";
+  for (let v = 0; v < veinAnglesDeg.length; v += 1) {
+    const va = (veinAnglesDeg[v] * Math.PI) / 180;
+    const rLen = leaf.length * veinLens[v];
+    const lx = Math.cos(va) * rLen;
+    const ly = Math.sin(va) * rLen * leaf.squashX;
+    const wx = baseCx + lx * cosA - ly * sinA;
+    const wy = baseCy + lx * sinA + ly * cosA;
+    ctx.beginPath();
+    ctx.moveTo(baseCx, baseCy);
+    ctx.lineTo(wx, wy);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 /**
  * Irregular noise-modulated moss blot (点苔).
  */
 function paintMossDot(ctx: CanvasRenderingContext2D, dot: MossDot, seed: number): void {
-  const steps = 12;
+  const steps = 10;
   const p = new Path2D();
   const cosA = Math.cos(dot.angle);
   const sinA = Math.sin(dot.angle);
@@ -978,112 +1110,43 @@ function paintMossDot(ctx: CanvasRenderingContext2D, dot: MossDot, seed: number)
 }
 
 /**
- * Creates a reusable hand-painted watercolor golden Ginkgo leaf sprite canvas.
+ * Bakes a reusable high-craft 5-lobed Sumi-e maple leaf sprite for smooth drifting animation.
  */
-export function bakeGinkgoSprite(sizePx = 56): HTMLCanvasElement {
+export function bakeMapleLeafSprite(
+  sizePx = 64,
+  variant: "cinnabar" | "amber" | "ink" = "cinnabar",
+  seed = 731
+): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = sizePx;
   canvas.height = sizePx;
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
 
-  const cx = sizePx * 0.5;
-  const cy = sizePx * 0.78;
-  const r = sizePx * 0.54;
+  const kind: MapleLeafKind =
+    variant === "cinnabar"
+      ? "maple-cinnabar"
+      : variant === "amber"
+        ? "maple-amber"
+        : "ink-mid";
 
-  ctx.strokeStyle = "rgba(138, 92, 34, 0.85)";
-  ctx.lineWidth = Math.max(1.1, sizePx * 0.032);
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(cx, cy + sizePx * 0.14);
-  ctx.quadraticCurveTo(cx - sizePx * 0.03, cy + sizePx * 0.06, cx, cy);
-  ctx.stroke();
-
-  const fan = new Path2D();
-  fan.moveTo(cx, cy);
-  fan.bezierCurveTo(
-    cx - r * 0.75,
-    cy - r * 0.18,
-    cx - r * 0.92,
-    cy - r * 0.88,
-    cx - r * 0.36,
-    cy - r * 0.98
+  paintWatercolorMapleLeaf(
+    ctx,
+    {
+      x: sizePx * 0.5,
+      y: sizePx * 0.84,
+      angle: -Math.PI / 2,
+      length: sizePx * 0.56,
+      width: sizePx * 0.54,
+      alpha: 0.9,
+      kind,
+      lobes: 5,
+      petioleLen: sizePx * 0.14,
+      squashX: 0.94,
+      seed,
+    },
+    sizePx / 64
   );
-  fan.quadraticCurveTo(cx - r * 0.08, cy - r * 1.0, cx, cy - r * 0.68);
-  fan.quadraticCurveTo(cx + r * 0.08, cy - r * 1.0, cx + r * 0.36, cy - r * 0.98);
-  fan.bezierCurveTo(
-    cx + r * 0.92,
-    cy - r * 0.88,
-    cx + r * 0.75,
-    cy - r * 0.18,
-    cx,
-    cy
-  );
-  fan.closePath();
-
-  const grad = ctx.createRadialGradient(
-    cx,
-    cy - r * 0.15,
-    r * 0.08,
-    cx,
-    cy - r * 0.55,
-    r * 1.05
-  );
-  grad.addColorStop(0, "rgba(166, 102, 26, 0.94)");
-  grad.addColorStop(0.55, "rgba(218, 152, 54, 0.9)");
-  grad.addColorStop(1, "rgba(242, 208, 128, 0.84)");
-  ctx.fillStyle = grad;
-  ctx.fill(fan);
-
-  ctx.strokeStyle = "rgba(128, 78, 20, 0.28)";
-  ctx.lineWidth = Math.max(0.7, sizePx * 0.016);
-  const veinAngles = [-0.46, -0.28, -0.11, 0.11, 0.28, 0.46];
-  for (const va of veinAngles) {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r * 0.06);
-    ctx.lineTo(
-      cx + Math.sin(va) * r * 0.82,
-      cy - Math.cos(va) * r * 0.84
-    );
-    ctx.stroke();
-  }
-
-  return canvas;
-}
-
-/**
- * Creates a delicate translucent ink-wash petal sprite canvas.
- */
-export function bakeInkPetalSprite(sizePx = 32): HTMLCanvasElement {
-  const canvas = document.createElement("canvas");
-  canvas.width = sizePx;
-  canvas.height = sizePx;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return canvas;
-
-  const cx = sizePx * 0.5;
-  const cy = sizePx * 0.5;
-  const p = new Path2D();
-  p.moveTo(cx - sizePx * 0.34, cy);
-  p.quadraticCurveTo(
-    cx - sizePx * 0.04,
-    cy - sizePx * 0.28,
-    cx + sizePx * 0.34,
-    cy - sizePx * 0.04
-  );
-  p.quadraticCurveTo(
-    cx + sizePx * 0.02,
-    cy + sizePx * 0.24,
-    cx - sizePx * 0.34,
-    cy
-  );
-  p.closePath();
-
-  const grad = ctx.createLinearGradient(0, cy, sizePx, cy);
-  grad.addColorStop(0, "rgba(68, 65, 60, 0.42)");
-  grad.addColorStop(1, "rgba(32, 31, 29, 0.72)");
-  ctx.fillStyle = grad;
-  ctx.fill(p);
 
   return canvas;
 }
@@ -1098,8 +1161,9 @@ export interface BakedSumiBranchLayers {
   trunkLayer: BakedBranchLayer;
   midLimbLayer: BakedBranchLayer;
   dropShootLayer: BakedBranchLayer;
-  ginkgoSprite: HTMLCanvasElement;
-  inkPetalSprite: HTMLCanvasElement;
+  cinnabarMapleSprite: HTMLCanvasElement;
+  amberMapleSprite: HTMLCanvasElement;
+  inkMapleSprite: HTMLCanvasElement;
 }
 
 function paintBranchGroupToCanvas(
@@ -1107,7 +1171,6 @@ function paintBranchGroupToCanvas(
   width: number,
   height: number,
   dpr: number,
-  ginkgoSprite: HTMLCanvasElement,
   groupSeed: number
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
@@ -1138,34 +1201,22 @@ function paintBranchGroupToCanvas(
     paintMossDot(ctx, dot, groupSeed + idx * 1.9);
   });
 
+  const scaleFactor = Math.max(0.75, Math.min(1.15, Math.min(width / 420, height / 340)));
   for (const leaf of group.leaves) {
-    if (leaf.kind === "ginkgo") {
-      ctx.save();
-      ctx.translate(leaf.x, leaf.y);
-      ctx.rotate(leaf.angle + Math.PI / 2);
-      ctx.globalAlpha = leaf.alpha;
-      const sz = Math.max(leaf.length, leaf.width) * 1.4;
-      ctx.drawImage(ginkgoSprite, -sz * 0.5, -sz * 0.78, sz, sz);
-      ctx.restore();
-    } else {
-      const leafRgb = group.chains[0]?.tone > 0.5 ? "64, 62, 58" : "24, 24, 22";
-      paintLoadedInkLeaf(ctx, leaf, leafRgb);
-    }
+    paintWatercolorMapleLeaf(ctx, leaf, scaleFactor);
   }
 
   return canvas;
 }
 
 /**
- * Bakes the 4 articulated tree layers + reusable leaf sprites once per layout size / DPR.
+ * Bakes all 4 articulated maple tree layers & drifting maple sprites once per layout size / DPR.
  */
 export function bakeArticulatedBranchLayers(
   graph: SumiBranchGraph,
   dpr = 1
 ): BakedSumiBranchLayers {
-  const ginkgoSprite = bakeGinkgoSprite(Math.round(56 * Math.min(2, dpr)));
-  const inkPetalSprite = bakeInkPetalSprite(Math.round(32 * Math.min(2, dpr)));
-
+  const spritePx = Math.round(64 * Math.min(2, dpr));
   return {
     backLayer: {
       canvas: paintBranchGroupToCanvas(
@@ -1173,7 +1224,6 @@ export function bakeArticulatedBranchLayers(
         graph.width,
         graph.height,
         dpr,
-        ginkgoSprite,
         101
       ),
       pivot: graph.backGroup.pivot,
@@ -1184,7 +1234,6 @@ export function bakeArticulatedBranchLayers(
         graph.width,
         graph.height,
         dpr,
-        ginkgoSprite,
         202
       ),
       pivot: graph.trunkGroup.pivot,
@@ -1195,7 +1244,6 @@ export function bakeArticulatedBranchLayers(
         graph.width,
         graph.height,
         dpr,
-        ginkgoSprite,
         303
       ),
       pivot: graph.midLimbGroup.pivot,
@@ -1206,12 +1254,12 @@ export function bakeArticulatedBranchLayers(
         graph.width,
         graph.height,
         dpr,
-        ginkgoSprite,
         404
       ),
       pivot: graph.dropShootGroup.pivot,
     },
-    ginkgoSprite,
-    inkPetalSprite,
+    cinnabarMapleSprite: bakeMapleLeafSprite(spritePx, "cinnabar", 511),
+    amberMapleSprite: bakeMapleLeafSprite(spritePx, "amber", 613),
+    inkMapleSprite: bakeMapleLeafSprite(spritePx, "ink", 719),
   };
 }

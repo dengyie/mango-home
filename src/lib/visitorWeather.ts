@@ -2,6 +2,7 @@ import type { WeatherKind } from "../data/projects";
 
 export type SumiLandmarkKind =
   | "tokyo"
+  | "paris"
   | "shanghai"
   | "singapore"
   | "hong-kong"
@@ -108,14 +109,20 @@ export function resolveCityLandmark(
     return "beijing";
   }
   if (
+    c.includes("paris") ||
+    c.includes("lyon") ||
+    c.includes("marseille") ||
+    cc === "FR"
+  ) {
+    return "paris";
+  }
+  if (
     c.includes("frankfurt") ||
     c.includes("berlin") ||
     c.includes("munich") ||
     c.includes("amsterdam") ||
-    c.includes("paris") ||
     c.includes("london") ||
     cc === "DE" ||
-    cc === "FR" ||
     cc === "NL" ||
     cc === "GB"
   ) {
