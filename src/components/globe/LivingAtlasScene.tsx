@@ -25,6 +25,10 @@ import {
   shortestAngleDelta,
 } from "./globeGeo";
 import { ATLAS_HEIGHT, ATLAS_WIDTH } from "./worldAtlasData";
+import {
+  DEFAULT_STAGE_POSE,
+  type AtlasStagePose,
+} from "../../lib/scrollChoreography";
 
 export interface LivingFocusTarget {
   lat: number;
@@ -55,6 +59,8 @@ export interface LivingAtlasSceneProps {
     phase: "webgl" | "textures" | "ready" | "fallback",
     progress: number
   ) => void;
+  stagePose?: AtlasStagePose;
+  stagePoseRef?: React.RefObject<AtlasStagePose>;
   className?: string;
 }
 
@@ -670,6 +676,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   onHoverHub,
   onTelemetryUpdate,
   onLoadStateChange,
+  stagePose,
+  stagePoseRef,
   className = "",
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -703,6 +711,10 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   onTelemetryRef.current = onTelemetryUpdate;
   const onLoadStateChangeRef = useRef(onLoadStateChange);
   onLoadStateChangeRef.current = onLoadStateChange;
+  const stagePoseValRef = useRef<AtlasStagePose | undefined>(stagePose);
+  stagePoseValRef.current = stagePose;
+  const stagePoseExternalRef = useRef(stagePoseRef);
+  stagePoseExternalRef.current = stagePoseRef;
 
   // Frame heroically on East Asia / APAC curvature at load matching the reference showcase
   const initialRot = useMemo(() => computeTargetRotation(24, 118), []);
@@ -733,7 +745,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
   useEffect(() => {
     wakeLoopRef.current();
-  }, [autoRotate, showWeather, showConnections, showInkMist, activeHubId]);
+  }, [autoRotate, showWeather, showConnections, showInkMist, activeHubId, stagePose]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1208,6 +1220,28 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
     let viewWidth = 1000;
     let viewHeight = 720;
+    const basePose = {
+      isMobile: false,
+      x: 0.02,
+      y: 0.015,
+      globeScale: 1.12,
+      splashScale: 1.12,
+    };
+    const curPose: AtlasStagePose = {
+      ...(stagePoseExternalRef.current?.current ??
+        stagePoseValRef.current ??
+        DEFAULT_STAGE_POSE),
+    };
+
+    const applyGlobePose = () => {
+      const activePose = basePose.isMobile ? DEFAULT_STAGE_POSE : curPose;
+      const gx = basePose.x + activePose.offsetX;
+      const gy = basePose.y + activePose.offsetY;
+      globeGroup.position.set(gx, gy, 0);
+      globeGroup.scale.setScalar(basePose.globeScale * activePose.scaleMultiplier);
+      splashGroup.position.set(gx, gy, 0);
+      splashGroup.scale.setScalar(basePose.splashScale * activePose.scaleMultiplier);
+    };
 
     const layoutStage = () => {
       const rect = container.getBoundingClientRect();
@@ -1223,19 +1257,22 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       camera.updateProjectionMatrix();
 
       if (isMobile) {
-        globeGroup.position.set(0, 0.03, 0);
-        globeGroup.scale.setScalar(1.0);
-        splashGroup.position.set(0, 0.03, 0);
-        splashGroup.scale.setScalar(0.96);
+        basePose.isMobile = true;
+        basePose.x = 0;
+        basePose.y = 0.03;
+        basePose.globeScale = 1.0;
+        basePose.splashScale = 0.96;
       } else {
         // Monumental ~82% viewport height globe on widescreen, scaling down cleanly on narrower laptops
         const aspectClamp = Math.min(1.0, Math.max(0.76, aspect / 1.5));
         const desktopScale = 1.12 * aspectClamp;
-        globeGroup.position.set(0.02, 0.015, 0);
-        globeGroup.scale.setScalar(desktopScale);
-        splashGroup.position.set(0.02, 0.015, 0);
-        splashGroup.scale.setScalar(desktopScale);
+        basePose.isMobile = false;
+        basePose.x = 0.02;
+        basePose.y = 0.015;
+        basePose.globeScale = desktopScale;
+        basePose.splashScale = desktopScale;
       }
+      applyGlobePose();
 
       const scaleUnit = Math.min(viewWidth, viewHeight) / 720;
       sharedUniforms.uScalePx.value = Math.max(0.65, Math.min(1.55, scaleUnit));
@@ -1392,6 +1429,20 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         }
       }
 
+      const rawTargetPose =
+        stagePoseExternalRef.current?.current ??
+        stagePoseValRef.current ??
+        DEFAULT_STAGE_POSE;
+      const targetPose = basePose.isMobile ? DEFAULT_STAGE_POSE : rawTargetPose;
+      const poseEase = reducedMotion ? 1 : 1 - Math.exp(-7.6 * dt);
+      curPose.offsetX += (targetPose.offsetX - curPose.offsetX) * poseEase;
+      curPose.offsetY += (targetPose.offsetY - curPose.offsetY) * poseEase;
+      curPose.scaleMultiplier +=
+        (targetPose.scaleMultiplier - curPose.scaleMultiplier) * poseEase;
+      curPose.arcBoost += (targetPose.arcBoost - curPose.arcBoost) * poseEase;
+      curPose.pillsAlpha += (targetPose.pillsAlpha - curPose.pillsAlpha) * poseEase;
+      applyGlobePose();
+
       globeGroup.rotation.x = rotRef.current.x;
       globeGroup.rotation.y = rotRef.current.y;
       globeGroup.updateMatrixWorld();
@@ -1412,7 +1463,11 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         for (const aObj of arcObjects) {
           const hot =
             aObj.fromHub === activeHubRef.current || aObj.toHub === activeHubRef.current;
-          aObj.mat.opacity = hot ? 0.68 : 0.2;
+          const baseArcOpacity = hot ? 0.68 : 0.2;
+          aObj.mat.opacity = Math.min(
+            0.92,
+            baseArcOpacity + curPose.arcBoost * (hot ? 0.22 : 0.34)
+          );
           aObj.mat.color.set(hot ? "#9E7C4B" : "#5B5750");
         }
 
@@ -1501,13 +1556,21 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       for (const p of activePills) {
         const el = pillRefs.current[p.id];
         if (!el) continue;
-        el.style.opacity = String(p.fade.toFixed(2));
-        el.style.pointerEvents = "auto";
+        const effectiveFade = Math.max(0, Math.min(1, p.fade * curPose.pillsAlpha));
+        el.style.opacity = String(effectiveFade.toFixed(2));
+        el.style.pointerEvents = effectiveFade > 0.18 ? "auto" : "none";
         el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
       }
 
+      const poseSettling =
+        Math.abs(targetPose.offsetX - curPose.offsetX) > 0.0015 ||
+        Math.abs(targetPose.offsetY - curPose.offsetY) > 0.0015 ||
+        Math.abs(targetPose.scaleMultiplier - curPose.scaleMultiplier) > 0.0015 ||
+        Math.abs(targetPose.pillsAlpha - curPose.pillsAlpha) > 0.004;
+
       if (
         !reducedMotion ||
+        poseSettling ||
         targetRotRef.current ||
         pulseBoostRef.current > 0.01 ||
         (landLoaded && landReady < 1.0) ||
@@ -1526,6 +1589,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       rafId = requestAnimationFrame(renderFrame);
     };
     wakeLoopRef.current = startRaf;
+    const onWindowScroll = () => startRaf();
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
     startRaf();
 
     let pointerDown = false;
@@ -1645,6 +1710,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       if (rafId) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
+      window.removeEventListener("scroll", onWindowScroll);
       document.removeEventListener("visibilitychange", onVisChange);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
