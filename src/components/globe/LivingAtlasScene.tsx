@@ -163,102 +163,84 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    // Domain-warped wet watercolor coordinates break flat plateau blocks into Song-dynasty cauliflower brushwork (破墨山水皴染)
-    float drift = uMotion > 0.5 ? sin(uTime * 0.11) * 0.025 : 0.0;
-    float warpX = fbm3(vLocalPos * 3.6 + vec3(1.1 + drift, -0.7, 0.4)) - 0.5;
-    float warpY = fbm3(vLocalPos * 3.6 + vec3(-2.3, 1.9 + drift, -1.2)) - 0.5;
-    vec3 warpedPos = vLocalPos + vec3(warpX * 0.22, warpY * 0.22, (warpX - warpY) * 0.16);
-
-    float macroWash = fbm3(warpedPos * 3.4);
-    float blotchFbm = fbm3(warpedPos * 8.2 + vec3(1.7, -1.1, 0.6));
-    float fineCun = fbm3(warpedPos * 19.5 + vec3(-0.8, 1.4, 0.5));
-    float paperGrain = fbm3(vLocalPos * vec3(32.0, 56.0, 32.0));
-
-    // Organic capillary UV wobble + 5-tap wet bleed on Xuan paper
-    vec2 uvWob = vUv + vec2(warpX, warpY) * 0.0045;
-    vec2 duv = vec2(0.00156, 0.00312);
-    float landCenter = sampleLandMask(uvWob);
-    float landBleed =
-      landCenter * 0.44 +
-      (sampleLandMask(uvWob + vec2(duv.x, 0.0)) +
-       sampleLandMask(uvWob - vec2(duv.x, 0.0)) +
-       sampleLandMask(uvWob + vec2(0.0, duv.y)) +
-       sampleLandMask(uvWob - vec2(0.0, duv.y))) * 0.14;
-
-    float procTopo = clamp(fbm3(warpedPos * 6.5 + vec3(1.4, -0.9, 2.2)) * 0.42, 0.0, 0.58);
-    float topoSample = mix(procTopo, texture2D(uTopoTex, wrapEquirect(uvWob)).r, uTopoReady);
-
-    float landMask = smoothstep(
-      0.24,
-      0.62,
-      landBleed + (blotchFbm - 0.5) * 0.16 + (fineCun - 0.5) * 0.06
-    );
-
     vec3 viewDir = normalize(vViewNormal);
-    vec3 keyLight = normalize(vec3(-0.42, 0.44, 0.79));
-    float ndotl = clamp(dot(viewDir, keyLight) * 0.5 + 0.5, 0.0, 1.0);
     float ndotv = clamp(viewDir.z, 0.0, 1.0);
-    float fresnel = pow(1.0 - ndotv, 1.75);
 
-    // 1. Pure Luminous Xuan-Paper Ocean (#F5F3EF negative space, zero muddy slate cast)
-    vec3 paperBase = vec3(0.965, 0.957, 0.941);
-    vec3 oceanShade = vec3(0.938, 0.928, 0.908);
-    vec3 oceanCol = mix(oceanShade, paperBase, smoothstep(0.10, 0.76, ndotl));
-    oceanCol += (paperGrain - 0.5) * 0.013;
+    // 1. Razor-sharp unwarped geography (keeps islands, peninsulas & bays crisp and 1:1 aligned with coastal city lights)
+    float landRaw = sampleLandMask(vUv);
+    vec2 dLand = vec2(0.00195, 0.00390);
+    float landBlur = (
+      sampleLandMask(vUv + vec2(dLand.x, 0.0)) +
+      sampleLandMask(vUv - vec2(dLand.x, 0.0)) +
+      sampleLandMask(vUv + vec2(0.0, dLand.y)) +
+      sampleLandMask(vUv - vec2(0.0, dLand.y))
+    ) * 0.25;
 
-    // 2. Song-Dynasty Five-Tone Pine-Soot & Tea-Umber Continents (松烟暖茶墨五色：焦、浓、重、淡、清, R > G > B)
-    vec3 paleTeaWash = vec3(0.715, 0.694, 0.658);
-    vec3 midTeaSumi = vec3(0.505, 0.482, 0.446);
-    vec3 richPineInk = vec3(0.305, 0.288, 0.262);
-    vec3 charredUmber = vec3(0.145, 0.135, 0.120);
+    float drift = uMotion > 0.5 ? sin(uTime * 0.10) * 0.02 : 0.0;
+    float w1 = fbm3(vLocalPos * 3.1 + vec3(1.1 + drift, -0.7, 0.4)) - 0.5;
+    float w2 = fbm3(vLocalPos * 3.1 + vec3(-2.3, 1.9 + drift, -1.2)) - 0.5;
+    vec3 warpedPos = vLocalPos + vec3(w1 * 0.22, w2 * 0.22, (w1 - w2) * 0.16);
 
-    float coastCapillary =
-      smoothstep(0.20, 0.48, landBleed) *
-      (1.0 - smoothstep(0.55, 0.86, landBleed)) *
-      smoothstep(0.32, 0.75, blotchFbm * 0.7 + fineCun * 0.3);
+    float broadWash = fbm3(warpedPos * 3.0);
+    float medWash = fbm3(warpedPos * 7.6 + vec3(1.7, -1.1, 0.6));
+    float fineGrain = fbm3(vLocalPos * vec3(24.0, 22.0, 24.0) + vec3(-0.8, 1.4, 0.5));
+    float microTooth = fbm3(vLocalPos * 48.0);
 
-    float elevMottled = clamp(topoSample * 1.75, 0.0, 1.0) * (0.42 + 0.82 * blotchFbm);
-    float cauliflowerRing = smoothstep(0.11, 0.0, abs(blotchFbm - 0.54)) * 0.24;
+    float landMask = smoothstep(0.36, 0.62, landRaw + (fineGrain - 0.5) * 0.045);
 
-    float brushDensity = clamp(
-      macroWash * 0.42 +
-      blotchFbm * 0.44 +
-      fineCun * 0.20 +
-      elevMottled * 0.52 +
-      coastCapillary * 0.38 +
-      cauliflowerRing -
-      0.18,
+    float procTopo = clamp(fbm3(warpedPos * 6.2 + vec3(1.4, -0.9, 2.2)) * 0.36, 0.0, 0.52);
+    float topoRaw = mix(procTopo, texture2D(uTopoTex, wrapEquirect(vUv)).r, uTopoReady);
+
+    // 2. High-Contrast S-Curve Song-Dynasty Five-Tone Brushwork (焦浓重淡清，彻底消除青藏死黑块与灰蒙平涂)
+    float washContrast = smoothstep(0.24, 0.76, broadWash * 0.54 + medWash * 0.46);
+    float lushNorth = exp(-pow((vLocalPos.y - 0.34) / 0.28, 2.0)) * 0.22;
+    float lushSouth = exp(-pow((vLocalPos.y + 0.42) / 0.22, 2.0)) * 0.16;
+    // Compress topo via sqrt & gate by medWash strokes so mountain plateaus break into ridges + bright misty valleys
+    float topoStroke = sqrt(clamp(topoRaw, 0.0, 1.0)) * smoothstep(0.36, 0.72, medWash) * 0.32;
+    float coastPool =
+      smoothstep(0.42, 0.85, landRaw) *
+      (1.0 - smoothstep(0.48, 0.94, landBlur)) *
+      (0.40 + 0.60 * medWash);
+
+    float inkField = clamp(
+      washContrast * 0.72 +
+      (fineGrain - 0.5) * 0.20 +
+      (microTooth - 0.5) * 0.09 +
+      lushNorth +
+      lushSouth +
+      topoStroke +
+      coastPool * 0.32,
       0.0,
-      1.25
+      1.20
     );
 
-    float polarMist = smoothstep(0.72, 0.93, abs(vLocalPos.y) + (macroWash - 0.5) * 0.16);
+    vec3 paperCol = vec3(0.961, 0.953, 0.937);
+    vec3 clearTea = vec3(0.815, 0.798, 0.766);
+    vec3 lightSumi = vec3(0.585, 0.562, 0.526);
+    vec3 midSumi = vec3(0.375, 0.356, 0.328);
+    vec3 deepSumi = vec3(0.148, 0.138, 0.124);
 
-    vec3 landCol = mix(paleTeaWash, midTeaSumi, smoothstep(0.18, 0.48, brushDensity));
-    landCol = mix(landCol, richPineInk, smoothstep(0.45, 0.74, brushDensity));
-    float ridgeInkMask = smoothstep(
-      0.66,
-      0.94,
-      brushDensity * 0.72 + elevMottled * 0.46 + (fineCun - 0.45) * 0.28
-    );
-    landCol = mix(landCol, charredUmber, clamp(ridgeInkMask * 0.88, 0.0, 0.90));
+    vec3 landCol = mix(clearTea, lightSumi, smoothstep(0.18, 0.45, inkField));
+    landCol = mix(landCol, midSumi, smoothstep(0.43, 0.72, inkField));
+    landCol = mix(landCol, deepSumi, smoothstep(0.70, 0.98, inkField));
 
-    // Flying-white (飞白) Xuan-paper breathing gaps across interior steppes & northern plains
-    float flyWhite = smoothstep(
-      0.60,
-      0.88,
-      (1.0 - blotchFbm) * 0.58 + (1.0 - macroWash) * 0.42 + (fineCun - 0.5) * 0.18
-    );
+    // Flying-white (飞白) Xuan-paper clearings inside inland masses; keep Siberia richly textured up to Arctic edge
+    float inlandDeep = smoothstep(0.60, 0.95, landBlur);
+    float mistClearing =
+      inlandDeep *
+      smoothstep(0.62, 0.88, (1.0 - washContrast) * 0.72 + (1.0 - fineGrain) * 0.28);
+    float arcticFade = smoothstep(0.86, 0.97, abs(vLocalPos.y) + (broadWash - 0.5) * 0.10);
     landCol = mix(
       landCol,
-      vec3(0.875, 0.860, 0.832),
-      clamp(flyWhite * (0.52 - elevMottled * 0.28) + polarMist * 0.65, 0.0, 0.76)
+      vec3(0.905, 0.894, 0.872),
+      clamp(mistClearing * 0.64 + arcticFade * 0.78, 0.0, 0.85)
     );
 
-    // 3. Dual-Radius Wet-Amber Coastal Glow (水晕流金：柔和琥珀茶光渗染沿海城市群，剥离荒漠压缩底噪)
-    vec3 nightCenter = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
-    vec2 dn1 = vec2(0.0031, 0.0062);
-    vec2 dn2 = vec2(0.0073, 0.0146);
+    // 3. Broad Multi-Radius Amber-Gold Coastal Bloom (宽幅水晕流金，与无扭曲海岸线严丝合缝)
+    vec3 nightC = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
+    vec2 dn1 = vec2(0.00293, 0.00586);
+    vec2 dn2 = vec2(0.00703, 0.01265);
+    vec2 dn3 = vec2(0.01318, 0.02373);
     vec3 nightMid = (
       texture2D(uNightTex, wrapEquirect(vUv + vec2(dn1.x, 0.0))).rgb +
       texture2D(uNightTex, wrapEquirect(vUv - vec2(dn1.x, 0.0))).rgb +
@@ -271,59 +253,56 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
       texture2D(uNightTex, wrapEquirect(vUv + vec2(dn2.x, -dn2.y))).rgb +
       texture2D(uNightTex, wrapEquirect(vUv + vec2(-dn2.x, dn2.y))).rgb
     ) * 0.25;
-    vec3 nightHalo = nightCenter * 0.22 + nightMid * 0.44 + nightWide * 0.34;
+    vec3 nightBroad = (
+      texture2D(uNightTex, wrapEquirect(vUv + vec2(dn3.x, 0.0))).rgb +
+      texture2D(uNightTex, wrapEquirect(vUv - vec2(dn3.x, 0.0))).rgb +
+      texture2D(uNightTex, wrapEquirect(vUv + vec2(0.0, dn3.y))).rgb +
+      texture2D(uNightTex, wrapEquirect(vUv - vec2(0.0, dn3.y))).rgb
+    ) * 0.25;
+    vec3 nightHalo = nightC * 0.16 + nightMid * 0.34 + nightWide * 0.30 + nightBroad * 0.20;
 
-    float cityCoreRaw = max(0.0, (nightCenter.r * 0.72 + nightCenter.g * 0.28) - 0.056);
+    float cityCoreRaw = max(0.0, (nightC.r * 0.72 + nightC.g * 0.28) - 0.058);
     float cityHaloRaw = max(0.0, (nightHalo.r * 0.72 + nightHalo.g * 0.28) - 0.056);
-    float habitable = (1.0 - smoothstep(0.72, 0.88, abs(vLocalPos.y))) * uNightReady;
-    float twinkle = uMotion > 0.5 ? (0.92 + 0.08 * sin(uTime * 1.4 + vUv.x * 76.0 + vUv.y * 44.0)) : 1.0;
+    float habitable = (1.0 - smoothstep(0.82, 0.93, abs(vLocalPos.y))) * uNightReady;
+    float twinkle = uMotion > 0.5 ? (0.93 + 0.07 * sin(uTime * 1.4 + vUv.x * 72.0 + vUv.y * 42.0)) : 1.0;
 
-    float cityTeaBloom = smoothstep(0.012, 0.14, cityHaloRaw) * landMask * habitable;
-    float cityGoldCore = smoothstep(0.045, 0.22, cityCoreRaw) * landMask * habitable * twinkle;
+    float cityWash = smoothstep(0.008, 0.11, cityHaloRaw) * landMask * habitable;
+    float cityCore = smoothstep(0.042, 0.20, cityCoreRaw) * landMask * habitable * twinkle;
 
-    vec3 ochreTea = vec3(0.86, 0.68, 0.39);
-    vec3 warmAmber = vec3(0.97, 0.82, 0.49);
-    vec3 ivorySpark = vec3(1.00, 0.96, 0.82);
+    vec3 ochreWash = vec3(0.88, 0.70, 0.41);
+    vec3 goldAmber = vec3(0.99, 0.85, 0.54);
+    vec3 ivoryGlow = vec3(1.00, 0.96, 0.84);
+    landCol = mix(landCol, ochreWash, clamp(cityWash * 0.82, 0.0, 0.84));
+    landCol = mix(landCol, goldAmber, clamp(cityCore * 0.88, 0.0, 0.90));
+    landCol += ivoryGlow * (pow(cityCore, 1.2) * 0.36);
 
-    landCol = mix(landCol, ochreTea, clamp(cityTeaBloom * 0.76, 0.0, 0.78));
-    landCol = mix(landCol, warmAmber, clamp(cityGoldCore * 0.82, 0.0, 0.85));
-    landCol += ivorySpark * (pow(cityGoldCore, 1.35) * 0.38);
-
-    vec3 surfaceCol = mix(oceanCol, landCol, landMask);
-
-    // 4. Song-Dynasty Swirling Mist & Rim Watercolor Clouds (太平洋与印度洋边缘淡墨云卷 + 陆地流云留白)
-    float cloudDrift = uMotion > 0.5 ? uTime * 0.0032 : 0.0;
-    vec2 cUv1 = wrapEquirect(vec2(uvWob.x + cloudDrift, uvWob.y));
-    vec2 cUv2 = wrapEquirect(vec2(uvWob.x + cloudDrift * 1.35 + 0.024 * sin(vUv.y * 9.0), uvWob.y));
-    float procCloud = clamp(0.42 + macroWash * 0.42 + blotchFbm * 0.28, 0.0, 1.0);
+    // 4. True Watercolor Transparency & Ocean Rim Cloud Strokes (alpha fades to 0.000 at ndotv=0.18 -> ZERO circular outline!)
+    float cloudDrift = uMotion > 0.5 ? uTime * 0.0028 : 0.0;
+    vec2 cUv1 = wrapEquirect(vec2(vUv.x + cloudDrift + w1 * 0.006, vUv.y + w2 * 0.006));
+    vec2 cUv2 = wrapEquirect(vec2(vUv.x + cloudDrift * 1.3 + 0.02 * sin(vUv.y * 8.0), vUv.y));
+    float procCloud = clamp(0.44 + broadWash * 0.40 + medWash * 0.28, 0.0, 1.0);
     float texCloud = texture2D(uCloudTex, cUv1).r * 0.58 + texture2D(uCloudTex, cUv2).r * 0.42;
-    float cloudSwirl = mix(procCloud, texCloud, uCloudReady) + (blotchFbm - 0.5) * 0.24 + (fineCun - 0.5) * 0.10;
-    float mistToggleWeight = 0.38 + 0.62 * uShowInkMist;
-    float cloudBand = smoothstep(0.56, 0.86, cloudSwirl) * mistToggleWeight;
+    float cloudSwirl = mix(procCloud, texCloud, uCloudReady) + (medWash - 0.5) * 0.22 + (fineGrain - 0.5) * 0.09;
+    float mistWeight = 0.35 + 0.65 * uShowInkMist;
+    float cloudBand = smoothstep(0.58, 0.88, cloudSwirl) * mistWeight;
 
-    float landCloudVeil = cloudBand * landMask * (0.38 - ridgeInkMask * 0.16);
-    surfaceCol = mix(surfaceCol, paperBase, clamp(landCloudVeil, 0.0, 0.42));
+    landCol = mix(landCol, paperCol, clamp(cloudBand * 0.32, 0.0, 0.34));
 
-    vec3 oceanCloudLight = vec3(0.745, 0.728, 0.698);
-    vec3 oceanCloudDark = vec3(0.535, 0.518, 0.488);
-    vec3 oceanCloudCol = mix(oceanCloudLight, oceanCloudDark, smoothstep(0.68, 0.92, cloudSwirl));
-    float limbWeight = 0.26 + 0.74 * smoothstep(0.06, 0.76, fresnel);
-    float oceanCloudMask = cloudBand * (1.0 - landMask) * limbWeight;
-    surfaceCol = mix(surfaceCol, oceanCloudCol, clamp(oceanCloudMask * 0.85, 0.0, 0.68));
+    float limbMelt = smoothstep(0.18, 0.52, ndotv + (broadWash - 0.5) * 0.08);
 
-    // 5. Soft Watercolor Spherical Limb Dissolution into #F5F3EF Xuan Paper
-    vec3 rimTint = mix(
-      paperBase,
-      vec3(0.785, 0.768, 0.740),
-      clamp(oceanCloudMask * 0.9 + landMask * 0.35, 0.0, 0.88)
+    vec3 oceanCloudCol = mix(
+      vec3(0.76, 0.742, 0.712),
+      vec3(0.58, 0.562, 0.532),
+      smoothstep(0.66, 0.92, cloudSwirl)
     );
-    surfaceCol = mix(surfaceCol, rimTint, pow(fresnel, 1.55) * 0.38);
+    float oceanMidRing = smoothstep(0.12, 0.62, 1.0 - ndotv) * smoothstep(0.18, 0.48, ndotv);
+    float oceanAlpha = cloudBand * oceanMidRing * 0.58;
 
-    float oceanAlpha = smoothstep(0.015, 0.30, ndotv) * clamp(0.12 + oceanCloudMask * 1.45, 0.0, 0.88);
-    float rimBreak = smoothstep(0.018, 0.22, ndotv + (blotchFbm - 0.5) * 0.14);
-    float landAlpha = mix(0.14, 0.97, rimBreak);
-    float finalAlpha = mix(oceanAlpha, landAlpha, landMask);
-    gl_FragColor = vec4(surfaceCol, clamp(finalAlpha, 0.0, 0.97));
+    float landAlpha = landMask * limbMelt * 0.96;
+    float finalAlpha = clamp(max(oceanAlpha * (1.0 - landMask), landAlpha), 0.0, 0.96);
+    if (finalAlpha < 0.004) discard;
+    vec3 finalCol = mix(oceanCloudCol, landCol, landMask);
+    gl_FragColor = vec4(finalCol, finalAlpha);
   }
 `;
 
@@ -442,10 +421,8 @@ const LAND_VERTEX_SHADER = /* glsl */ `
     }
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
-    float frontFactor = smoothstep(-0.08, 0.46, viewNormal.z);
-    float isIvorySpark = step(0.82, color.r);
-    float peakAlpha = mix(0.22, 0.64, isIvorySpark);
-    vDepthAlpha = mix(0.0, peakAlpha, frontFactor);
+    float frontFactor = smoothstep(0.24, 0.62, viewNormal.z);
+    vDepthAlpha = mix(0.0, 0.11, frontFactor);
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx * mix(0.84, 1.06, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0));
   }
@@ -507,8 +484,8 @@ const MIST_VERTEX_SHADER = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
-    float front = smoothstep(-0.18, 0.52, viewNormal.z);
-    vAlpha = mix(0.015, 0.088, front) * uMistReveal;
+    float front = smoothstep(0.28, 0.72, viewNormal.z);
+    vAlpha = mix(0.0, 0.028, front) * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx;
   }
@@ -644,7 +621,7 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
-    vDepthAlpha = mix(0.02, 0.24, smoothstep(-0.20, 0.62, viewNormal.z)) * flicker * uMistReveal;
+    vDepthAlpha = mix(0.0, 0.10, smoothstep(0.28, 0.72, viewNormal.z)) * flicker * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.55 : 1.0;
     gl_PointSize = aSize * rainBoost * uPixelRatio * uScalePx;
@@ -1474,13 +1451,13 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       const inkActive = showInkMistRef.current && mistEase > 0.005;
       earthUniforms.uShowInkMist.value = showInkMistRef.current ? mistEase : 0.0;
-      cloudMesh.visible = inkActive && cloudLoaded;
+      cloudMesh.visible = false;
       mistPoints.visible = inkActive;
-      splashGroup.visible = inkActive;
-      auraMesh.visible = mistEase > 0.005;
+      splashGroup.visible = false;
+      auraMesh.visible = false;
       weatherPoints.visible = showWeatherRef.current && mistEase > 0.005;
       for (const lMat of orbitLineMats) {
-        lMat.opacity = 0.016 * mistEase;
+        lMat.opacity = 0.0;
       }
       arcGroup.visible = showConnectionsRef.current && sceneRevealed;
 
