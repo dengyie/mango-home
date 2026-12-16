@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { HomePage } from "../pages/HomePage";
@@ -25,6 +25,7 @@ import { getSumiArtUrl } from "../components/atlas/RegionWeatherCard";
 import { getProjectArtKind } from "../components/atlas/sumiScenePainter";
 import { mapWmoWeatherCode, resolveCityLandmark } from "../lib/visitorWeather";
 import { CORE_SERVICES, PROJECTS, REGION_HUBS, resolveSemanticPinColor } from "../data/projects";
+import { ATLAS_ACTS, computeScrollChoreography } from "../lib/scrollChoreography";
 
 describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
   it("generates compact gnarly Sumi-e Maple branch graph with opposite twigs, palmate 5/7-lobed leaves, and safe clearance", () => {
@@ -418,5 +419,125 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       return el!;
     });
     expect(within(aboutModal).getByText(/Mango Studio/)).toBeInTheDocument();
+  });
+
+  it("computes continuous 5-act scroll choreography poses and staggered first-fold HUD edge exit", () => {
+    const act1 = computeScrollChoreography(0);
+    expect(act1.activeActId).toBe("act-01");
+    expect(act1.stagePose).toEqual({
+      offsetX: 0,
+      offsetY: 0,
+      scaleMultiplier: 1,
+      arcBoost: 0,
+      pillsAlpha: 1,
+    });
+    expect(act1.hud.leftAlpha).toBe(1);
+    expect(act1.hud.rightAlpha).toBe(1);
+    expect(act1.hud.dockAlpha).toBe(1);
+    expect(act1.hud.cueAlpha).toBe(1);
+    expect(act1.hud.interactive).toBe(true);
+
+    const act2 = computeScrollChoreography(0.3);
+    expect(act2.activeActId).toBe("act-02");
+    expect(act2.stagePose.offsetX).toBeGreaterThan(1.0);
+    expect(act2.stagePose.scaleMultiplier).toBeGreaterThan(1.2);
+    expect(act2.hud.leftAlpha).toBe(0);
+    expect(act2.hud.leftOffsetX).toBeLessThan(-25);
+    expect(act2.hud.rightOffsetX).toBeGreaterThan(25);
+    expect(act2.hud.dockOffsetY).toBeGreaterThan(20);
+    expect(act2.hud.interactive).toBe(false);
+
+    expect(ATLAS_ACTS.map((a) => a.anchorProgress)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(act1.hud.rulerVisible).toBe(false);
+    expect(act2.hud.rulerVisible).toBe(true);
+
+    const act3 = computeScrollChoreography(0.5);
+    expect(act3.activeActId).toBe("act-03");
+    expect(act3.stagePose.offsetY).toBeLessThan(-1.4);
+    expect(act3.stagePose.scaleMultiplier).toBeGreaterThan(1.5);
+    expect(act3.stagePose.arcBoost).toBeGreaterThan(0.65);
+    expect(act3.stagePose.pillsAlpha).toBeLessThanOrEqual(0.35);
+
+    const act4 = computeScrollChoreography(0.79);
+    expect(act4.activeActId).toBe("act-04");
+    expect(act4.stagePose.pillsAlpha).toBe(0);
+
+    const act5 = computeScrollChoreography(0.96);
+    expect(act5.activeActId).toBe("act-05");
+    expect(act5.stagePose.scaleMultiplier).toBeLessThan(0.7);
+    expect(act5.stagePose.offsetY).toBeGreaterThan(0.35);
+  });
+
+  it("drives sticky 5-act scroll ruler, HUD interactivity transitions, and vermilion seal return-to-top", async () => {
+    const scrollToSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+
+    render(<HomePage />);
+
+    // P0 regression check: chapters track wrapper must stay pointer-events-none so globe drag & pills work in Acts 02-05
+    const chaptersTrack = document.querySelector("[data-atlas-stage-chapters]") as HTMLElement;
+    expect(chaptersTrack).toBeTruthy();
+    expect(chaptersTrack.className).toContain("pointer-events-none");
+
+    const ruler = document.querySelector("[data-atlas-scroll-ruler]") as HTMLElement;
+    expect(ruler).toBeTruthy();
+    expect(ruler.querySelectorAll("[data-ruler-act]").length).toBe(ATLAS_ACTS.length);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "false");
+    expect(ruler.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector("[data-atlas-scroll-cue]")).toBeTruthy();
+
+    const stage = document.querySelector("[data-living-stage]") as HTMLElement;
+    const leftHud = document.querySelector('[data-first-fold-hud="left"]') as HTMLElement;
+    const rightHud = document.querySelector('[data-first-fold-hud="right"]') as HTMLElement;
+    const dockHud = document.querySelector('[data-first-fold-hud="dock"]') as HTMLElement;
+    expect(stage).toHaveAttribute("data-hud-interactive", "true");
+    expect(leftHud.hasAttribute("inert")).toBe(false);
+    expect(rightHud.hasAttribute("inert")).toBe(false);
+    expect(dockHud.hasAttribute("inert")).toBe(false);
+
+    // Simulate scrolling into Act 03 (progress = 1800 / (900 * 4) = 0.50)
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 1800, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+
+    expect(stage).toHaveAttribute("data-hud-interactive", "false");
+    expect(leftHud.hasAttribute("inert")).toBe(true);
+    expect(rightHud.hasAttribute("inert")).toBe(true);
+    expect(dockHud.hasAttribute("inert")).toBe(true);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "true");
+    expect(ruler.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector('[data-ruler-act="act-03"]')).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+
+    // Clicking the Act 05 Vermilion Seal rolls scroll back to top
+    const sealBtn = document.querySelector("[data-vermilion-seal-top]") as HTMLElement;
+    expect(sealBtn).toBeTruthy();
+    fireEvent.click(sealBtn);
+    expect(scrollToSpy).toHaveBeenCalled();
+
+    // Returning to top restores first-fold HUD interactivity
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(stage).toHaveAttribute("data-hud-interactive", "true");
+    expect(leftHud.hasAttribute("inert")).toBe(false);
+    expect(rightHud.hasAttribute("inert")).toBe(false);
+    expect(dockHud.hasAttribute("inert")).toBe(false);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "false");
+    expect(document.querySelector('[data-ruler-act="act-01"]')).toHaveAttribute(
+      "aria-current",
+      "step"
+    );
+
+    await waitFor(() => {
+      expect(document.querySelector("[data-living-scene]")).toBeTruthy();
+    });
+    scrollToSpy.mockRestore();
   });
 });

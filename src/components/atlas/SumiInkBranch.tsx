@@ -135,6 +135,8 @@ function computeBranchBox(
 
 function measureWeatherCardBox(stage: HTMLDivElement): StageBox | null {
   if (typeof document === "undefined") return null;
+  const livingStage = document.querySelector("[data-living-stage]");
+  if (livingStage?.getAttribute("data-hud-interactive") === "false") return null;
   const el = document.querySelector("[data-region-weather-card]");
   if (!el) return null;
   const rect = el.getBoundingClientRect();
@@ -451,6 +453,10 @@ export const SumiInkBranch: React.FC = () => {
       typeof document === "undefined" ? true : document.visibilityState !== "hidden";
 
     let breezeTarget = 0;
+    let scrollWindImpulse = 0;
+    let canopyScrollScale = 1.0;
+    let lastScrollY = typeof window !== "undefined" ? window.scrollY : 0;
+    let lastScrollMs = 0;
     let breezePos = 0;
     let breezeVel = 0;
     let rafId = 0;
@@ -522,9 +528,16 @@ export const SumiInkBranch: React.FC = () => {
       branchBox = computeBranchBox(wrap, stage, vw, vh);
       cardBox = measureWeatherCardBox(stage);
 
-      const accel = (breezeTarget - breezePos) * 14.0 - breezeVel * 6.5;
+      scrollWindImpulse *= Math.exp(-4.2 * dt);
+      const combinedTarget = Math.max(-1.15, Math.min(1.15, breezeTarget + scrollWindImpulse));
+      const accel = (combinedTarget - breezePos) * 14.0 - breezeVel * 6.5;
       breezeVel += accel * dt;
       breezePos += breezeVel * dt;
+      if (vw >= 1024) {
+        wrap.style.opacity = String((0.95 * canopyScrollScale).toFixed(3));
+      } else {
+        wrap.style.opacity = "";
+      }
 
       if (breezeLayerRef.current && !reducedMotion) {
         breezeLayerRef.current.style.transform = `rotate(${(breezePos * 1.15).toFixed(2)}deg)`;
@@ -747,7 +760,68 @@ export const SumiInkBranch: React.FC = () => {
       }
     };
 
+    const onWindowScroll = () => {
+      const nextY = window.scrollY || 0;
+      const docH = Math.max(document.documentElement?.scrollHeight || 0, vh * 2);
+      const progress = Math.min(1, Math.max(0, nextY / Math.max(1, docH - vh)));
+      canopyScrollScale =
+        1 - 0.38 * Math.min(1, Math.max(0, (progress - 0.06) / 0.18));
+      if (reducedMotion) {
+        if (vw >= 1024) {
+          wrap.style.opacity = String((0.95 * canopyScrollScale).toFixed(3));
+        }
+        return;
+      }
+      const now = performance.now();
+      if (lastScrollMs > 0) {
+        const dtScroll = Math.max(0.014, (now - lastScrollMs) / 1000);
+        const vy = Math.max(-1800, Math.min(1800, (nextY - lastScrollY) / dtScroll));
+        if (Math.abs(vy) > 35) {
+          scrollWindImpulse = Math.max(-0.85, Math.min(0.85, -vy / 1350));
+          const gustX = Math.max(-28, Math.min(28, -Math.abs(vy) * 0.015));
+          const gustY = Math.max(-34, Math.min(34, -vy * 0.018));
+          for (const p of leaves) {
+            const weight = p.plane === "near" ? 1.0 : p.plane === "mid" ? 0.72 : 0.45;
+            p.wakeVx = Math.max(-95, Math.min(95, p.wakeVx + gustX * weight * 0.32));
+            p.wakeVy = Math.max(-95, Math.min(95, p.wakeVy + gustY * weight * 0.34));
+            p.wakeSpin = Math.max(
+              -1.8,
+              Math.min(1.8, p.wakeSpin + (vy > 0 ? -0.16 : 0.16) * weight)
+            );
+          }
+          if (
+            Math.abs(vy) > 720 &&
+            now - lastGustReleaseMs > 1400 &&
+            leaves.length < 15
+          ) {
+            lastGustReleaseMs = now;
+            const anchorIdx = Math.floor(leafRng() * TWIG_ANCHORS.length);
+            const lane: LeafLane = anchorIdx >= 2 && anchorIdx !== 7 ? "card" : "earth";
+            leaves.push(
+              spawnMapleLeaf(
+                vw,
+                vh,
+                branchBox,
+                cardBox,
+                leafRng,
+                leafRng() < 0.45 ? "near" : "mid",
+                lane,
+                TWIG_ANCHORS[anchorIdx].prefer,
+                anchorIdx,
+                0,
+                true
+              )
+            );
+          }
+          startLoop();
+        }
+      }
+      lastScrollY = nextY;
+      lastScrollMs = now;
+    };
+
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    window.addEventListener("scroll", onWindowScroll, { passive: true });
     window.addEventListener("resize", scheduleResize);
     document.addEventListener("visibilitychange", onVisChange);
 
@@ -759,6 +833,7 @@ export const SumiInkBranch: React.FC = () => {
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("scroll", onWindowScroll);
       window.removeEventListener("resize", scheduleResize);
       document.removeEventListener("visibilitychange", onVisChange);
     };

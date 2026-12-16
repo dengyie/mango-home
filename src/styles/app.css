@@ -256,6 +256,25 @@ body {
   animation: atlas-enso-spin 2.2s linear infinite;
 }
 
+/* First-Fold Hairline Vermilion Ink Scroll Cue */
+@keyframes atlas-scroll-drop {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(200%);
+    opacity: 0;
+  }
+}
+
+.atlas-scroll-drop {
+  animation: atlas-scroll-drop 2.2s cubic-bezier(0.32, 0, 0.24, 1) infinite;
+}
+
 /* Compact vertical adaptation for shorter laptops (e.g. 1280x720, 1366x768) */
 @media (max-height: 790px) and (min-width: 1024px) {
   .atlas-left-panel {
@@ -281,7 +300,8 @@ body {
   .atlas-maple-sway,
   .atlas-earth-underpaint,
   .atlas-ink-ripple,
-  .atlas-enso-spin {
+  .atlas-enso-spin,
+  .atlas-scroll-drop {
     animation: none !important;
   }
 }
