@@ -35,6 +35,17 @@ import type { LivingFocusTarget } from "../components/globe/LivingAtlasScene";
 
 const isJsdomEnv = typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent);
 
+function getPreferredScrollBehavior(): ScrollBehavior {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    return "auto";
+  }
+  return "smooth";
+}
+
 const loadLivingAtlasScene = () => import("../components/globe/LivingAtlasScene");
 const LivingAtlasScene = lazy(loadLivingAtlasScene);
 if (typeof window !== "undefined" && !isJsdomEnv) {
@@ -84,6 +95,7 @@ export const HomePage: React.FC = () => {
 
   const [activeActId, setActiveActId] = useState<AtlasActId>("act-01");
   const [hudInteractive, setHudInteractive] = useState(true);
+  const [rulerVisible, setRulerVisible] = useState(false);
   const [headerElevated, setHeaderElevated] = useState(false);
 
   const [drawerMounted, setDrawerMounted] = useState(false);
@@ -127,7 +139,7 @@ export const HomePage: React.FC = () => {
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
 
-    const reducedMotion =
+    const isReducedMotion = () =>
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -145,6 +157,7 @@ export const HomePage: React.FC = () => {
     let prevMs: number | null = null;
     let lastActId: AtlasActId = "act-01";
     let lastInteractive = true;
+    let lastRulerVisible = false;
     let lastElevated = false;
 
     const applySnapshot = (p: number) => {
@@ -193,6 +206,11 @@ export const HomePage: React.FC = () => {
         lastInteractive = nextInteractive;
         setHudInteractive(nextInteractive);
       }
+      const nextRulerVisible = isDesktop && snap.hud.rulerVisible;
+      if (nextRulerVisible !== lastRulerVisible) {
+        lastRulerVisible = nextRulerVisible;
+        setRulerVisible(nextRulerVisible);
+      }
       if (snap.hud.headerElevated !== lastElevated) {
         lastElevated = snap.hud.headerElevated;
         setHeaderElevated(snap.hud.headerElevated);
@@ -223,7 +241,7 @@ export const HomePage: React.FC = () => {
 
     const onScrollOrResize = () => {
       targetProgress = readRawProgress();
-      if (isJsdomEnv || reducedMotion) {
+      if (isJsdomEnv || isReducedMotion()) {
         currentProgress = targetProgress;
         applySnapshot(currentProgress);
         return;
@@ -334,10 +352,13 @@ export const HomePage: React.FC = () => {
     setHoveredHubId(null);
   }, []);
 
-  const scrollToTopSmooth = useCallback(() => {
+  const scrollToTopAction = useCallback((force = false) => {
     if (typeof window === "undefined") return;
+    const currentY = window.scrollY || window.pageYOffset || 0;
+    if (!force && currentY <= 1) return;
+    const behavior = getPreferredScrollBehavior();
     try {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      window.scrollTo({ top: 0, behavior });
     } catch {
       window.scrollTo(0, 0);
     }
@@ -350,32 +371,48 @@ export const HomePage: React.FC = () => {
     setHoveredHubId(null);
     setUserHubId(null);
     flyToCoordinates(24, 118, true);
-    scrollToTopSmooth();
-  }, [flyToCoordinates, scrollToTopSmooth]);
+    scrollToTopAction(false);
+  }, [flyToCoordinates, scrollToTopAction]);
 
   const handleJumpToAct = useCallback(
     (act: AtlasActMeta) => {
       if (typeof window === "undefined") return;
       if (act.id === "act-01") {
-        scrollToTopSmooth();
+        scrollToTopAction(true);
         return;
       }
-      const sectionEl = document.querySelector(`[data-scroll-act="${act.id}"]`);
-      if (sectionEl && typeof sectionEl.scrollIntoView === "function" && !isJsdomEnv) {
-        sectionEl.scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
+      const behavior = getPreferredScrollBehavior();
+      const isDesktop = (window.innerWidth || 1280) >= 1024;
+      const sectionEl = document.querySelector(
+        `[data-scroll-act="${act.id}"]`
+      ) as HTMLElement | null;
+
+      if (sectionEl && !isJsdomEnv) {
+        const rect = sectionEl.getBoundingClientRect();
+        if (rect.height > 20) {
+          const currentY = window.scrollY || window.pageYOffset || 0;
+          const mobileHeaderOffset = isDesktop ? 0 : 68;
+          const exactTop = Math.max(0, Math.round(rect.top + currentY - mobileHeaderOffset));
+          try {
+            window.scrollTo({ top: exactTop, behavior });
+          } catch {
+            window.scrollTo(0, exactTop);
+          }
+          return;
+        }
       }
+
       const viewH = Math.max(1, window.innerHeight || 900);
       const rawDocH = document.documentElement?.scrollHeight || 0;
       const docH = rawDocH > viewH + 20 ? rawDocH : viewH * 5;
       const targetTop = Math.round(act.anchorProgress * Math.max(1, docH - viewH));
       try {
-        window.scrollTo({ top: targetTop, behavior: "smooth" });
+        window.scrollTo({ top: targetTop, behavior });
       } catch {
         window.scrollTo(0, targetTop);
       }
     },
-    [scrollToTopSmooth]
+    [scrollToTopAction]
   );
 
   const handleOpenCategory = useCallback((category: "All" | ProjectCategory) => {
@@ -409,9 +446,9 @@ export const HomePage: React.FC = () => {
       {/* Top-Right Edge-Pinned Museum Sumi-e Maple Canopy & Scroll-Coupled Drifting Maple Leaves */}
       <SumiInkBranch />
 
-      {/* Persistent Gallery Header pinned across all 5 scroll chapters */}
+      {/* Persistent Gallery Header: sticky on mobile flow, fixed top-0 inset-x-0 on desktop so First Fold sits natively at stageTop = 0px */}
       <div
-        className={`sticky top-0 z-40 w-full transition-colors duration-300 ${
+        className={`sticky top-0 z-40 w-full transition-colors duration-300 lg:fixed lg:inset-x-0 lg:top-0 ${
           headerElevated ? "bg-[var(--atlas-bg)]/80 backdrop-blur-md" : ""
         }`}
       >
@@ -430,27 +467,24 @@ export const HomePage: React.FC = () => {
         />
       </div>
 
-      {/* Right-Edge Archival Vermilion Scroll Ruler */}
+      {/* Right-Edge Archival Vermilion Scroll Ruler (hidden & inert on First Fold so zero WeatherCard overlap) */}
       <AtlasScrollRuler
         activeActId={activeActId}
-        isScrolled={headerElevated}
+        visible={rulerVisible}
         onSelectAct={handleJumpToAct}
         progressBarRef={rulerBarRef}
         sealBeadRef={rulerBeadRef}
       />
 
-      {/* ── STICKY MONUMENTAL WEBGL STAGE + ACT 01 FIRST-FOLD HUD ── */}
+      {/* ── STICKY MONUMENTAL WEBGL STAGE + ACT 01 FIRST-FOLD HUD (0..100vh exact match) ── */}
       <section
         id="atlas-act-01"
         data-living-stage
         data-scroll-act="act-01"
         data-hud-interactive={hudInteractive ? "true" : "false"}
         aria-label="Living Particle Atlas Showcase"
-        className="relative flex min-h-[calc(100vh-58px)] w-full flex-col justify-between lg:sticky lg:top-0 lg:z-10 lg:-mt-[58px] lg:h-screen lg:overflow-hidden"
+        className="relative flex min-h-[calc(100vh-66px)] w-full flex-col justify-between lg:sticky lg:top-0 lg:z-10 lg:h-screen lg:min-h-screen lg:overflow-hidden"
       >
-        {/* Spacer matching sticky TopNav height on desktop so First-Fold flex layout preserves exact coordinates */}
-        <div aria-hidden="true" className="hidden h-[58px] shrink-0 lg:block" />
-
         {/* Primary Stage: Full-Viewport 100vw×100vh Sculptural Sumi-e WebGL Earth Canvas + Edge-Pinned Panels */}
         <div className="relative flex w-full flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-6 lg:static lg:block lg:p-0">
           <div className="relative order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] lg:pointer-events-auto lg:absolute lg:inset-0 lg:order-none lg:h-full lg:w-full">
@@ -480,7 +514,9 @@ export const HomePage: React.FC = () => {
           {/* Left Editorial Identity + Edge-Pinned Overview & Core Services */}
           <div
             ref={leftHudRef}
+            data-first-fold-hud="left"
             aria-hidden={!hudInteractive}
+            inert={!hudInteractive}
             className={`order-1 will-change-transform lg:absolute lg:top-[clamp(4.1rem,7.2vh,6.0rem)] lg:left-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-20 ${
               hudInteractive ? "lg:pointer-events-auto" : "lg:pointer-events-none"
             }`}
@@ -495,7 +531,9 @@ export const HomePage: React.FC = () => {
           {/* Right Edge-Pinned Card: Visitor IP Weather -> Hub Monument -> Project Feature Sumi-e Painting */}
           <div
             ref={rightHudRef}
+            data-first-fold-hud="right"
             aria-hidden={!hudInteractive}
+            inert={!hudInteractive}
             className={`order-3 will-change-transform lg:absolute lg:top-[44%] lg:right-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-20 ${
               hudInteractive ? "lg:pointer-events-auto" : "lg:pointer-events-none"
             }`}
@@ -509,20 +547,26 @@ export const HomePage: React.FC = () => {
               onOpenArchive={() => handleOpenCategory("All")}
             />
           </div>
+
+          {/* First-Fold Hairline Scroll Invitation in open bottom-left rice-paper margin (zero Earth south-limb overlap) */}
+          <div aria-hidden={!hudInteractive} inert={!hudInteractive}>
+            <FirstFoldScrollCue
+              cueRef={scrollCueRef}
+              onScrollNext={() => handleJumpToAct(ATLAS_ACTS[1])}
+            />
+          </div>
         </div>
 
-        {/* First-Fold Hairline Scroll Invitation + Bottom Control Dock */}
+        {/* Bottom Control Dock pinned cleanly at bottom of 100vh stage */}
         <div
           ref={dockHudRef}
+          data-first-fold-hud="dock"
           aria-hidden={!hudInteractive}
-          className={`relative z-30 flex w-full shrink-0 flex-col items-center gap-1 will-change-transform ${
+          inert={!hudInteractive}
+          className={`relative z-30 mt-auto w-full shrink-0 will-change-transform ${
             hudInteractive ? "pointer-events-auto" : "lg:pointer-events-none"
           }`}
         >
-          <FirstFoldScrollCue
-            cueRef={scrollCueRef}
-            onScrollNext={() => handleJumpToAct(ATLAS_ACTS[1])}
-          />
           <AtlasControlDock
             autoRotate={autoRotate}
             showWeather={showWeather}
@@ -547,7 +591,10 @@ export const HomePage: React.FC = () => {
         onSelectHub={handleSelectHub}
         onOpenCategory={handleOpenCategory}
         onOpenAbout={handleOpenAbout}
-        onReturnToTop={handleResetAtlas}
+        onReturnToTop={() => {
+          handleResetAtlas();
+          scrollToTopAction(true);
+        }}
       />
 
       {drawerMounted && (

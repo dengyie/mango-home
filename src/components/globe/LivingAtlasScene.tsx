@@ -1533,9 +1533,10 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         } else {
           const fade = isActive ? 1 : Math.min(1, Math.max(0.78, facing * 2.1));
           const leftSide = hub.id === "shanghai";
+          const rightPillMargin = curPose.pillsAlpha < 0.96 ? 224 : 170;
           const px = Math.max(
             12,
-            Math.min(viewWidth - 170, leftSide ? sx - 152 : sx + 16)
+            Math.min(viewWidth - rightPillMargin, leftSide ? sx - 152 : sx + 16)
           );
           const py = Math.max(24, Math.min(viewHeight - 58, sy - 16));
           activePills.push({ id: hub.id, x: px, y: py, fade });

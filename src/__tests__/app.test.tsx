@@ -447,11 +447,16 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(act2.hud.dockOffsetY).toBeGreaterThan(20);
     expect(act2.hud.interactive).toBe(false);
 
-    const act3 = computeScrollChoreography(0.57);
+    expect(ATLAS_ACTS.map((a) => a.anchorProgress)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+    expect(act1.hud.rulerVisible).toBe(false);
+    expect(act2.hud.rulerVisible).toBe(true);
+
+    const act3 = computeScrollChoreography(0.5);
     expect(act3.activeActId).toBe("act-03");
     expect(act3.stagePose.offsetY).toBeLessThan(-1.4);
     expect(act3.stagePose.scaleMultiplier).toBeGreaterThan(1.5);
     expect(act3.stagePose.arcBoost).toBeGreaterThan(0.65);
+    expect(act3.stagePose.pillsAlpha).toBeLessThanOrEqual(0.35);
 
     const act4 = computeScrollChoreography(0.79);
     expect(act4.activeActId).toBe("act-04");
@@ -471,25 +476,39 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
 
     render(<HomePage />);
 
+    // P0 regression check: chapters track wrapper must stay pointer-events-none so globe drag & pills work in Acts 02-05
+    const chaptersTrack = document.querySelector("[data-atlas-stage-chapters]") as HTMLElement;
+    expect(chaptersTrack).toBeTruthy();
+    expect(chaptersTrack.className).toContain("pointer-events-none");
+
     const ruler = document.querySelector("[data-atlas-scroll-ruler]") as HTMLElement;
     expect(ruler).toBeTruthy();
     expect(ruler.querySelectorAll("[data-ruler-act]").length).toBe(ATLAS_ACTS.length);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "false");
+    expect(ruler.hasAttribute("inert")).toBe(true);
     expect(document.querySelector("[data-atlas-scroll-cue]")).toBeTruthy();
 
     const stage = document.querySelector("[data-living-stage]") as HTMLElement;
+    const leftHud = document.querySelector('[data-first-fold-hud="left"]') as HTMLElement;
+    const rightHud = document.querySelector('[data-first-fold-hud="right"]') as HTMLElement;
+    const dockHud = document.querySelector('[data-first-fold-hud="dock"]') as HTMLElement;
     expect(stage).toHaveAttribute("data-hud-interactive", "true");
-    expect(document.querySelector('[data-ruler-act="act-01"]')).toHaveAttribute(
-      "aria-current",
-      "step"
-    );
+    expect(leftHud.hasAttribute("inert")).toBe(false);
+    expect(rightHud.hasAttribute("inert")).toBe(false);
+    expect(dockHud.hasAttribute("inert")).toBe(false);
 
-    // Simulate scrolling into Act 03 (progress = 2100 / (900 * 4) = 0.583)
+    // Simulate scrolling into Act 03 (progress = 1800 / (900 * 4) = 0.50)
     act(() => {
-      Object.defineProperty(window, "scrollY", { value: 2100, configurable: true });
+      Object.defineProperty(window, "scrollY", { value: 1800, configurable: true });
       window.dispatchEvent(new Event("scroll"));
     });
 
     expect(stage).toHaveAttribute("data-hud-interactive", "false");
+    expect(leftHud.hasAttribute("inert")).toBe(true);
+    expect(rightHud.hasAttribute("inert")).toBe(true);
+    expect(dockHud.hasAttribute("inert")).toBe(true);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "true");
+    expect(ruler.hasAttribute("inert")).toBe(false);
     expect(document.querySelector('[data-ruler-act="act-03"]')).toHaveAttribute(
       "aria-current",
       "step"
@@ -507,6 +526,10 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       window.dispatchEvent(new Event("scroll"));
     });
     expect(stage).toHaveAttribute("data-hud-interactive", "true");
+    expect(leftHud.hasAttribute("inert")).toBe(false);
+    expect(rightHud.hasAttribute("inert")).toBe(false);
+    expect(dockHud.hasAttribute("inert")).toBe(false);
+    expect(ruler).toHaveAttribute("data-ruler-visible", "false");
     expect(document.querySelector('[data-ruler-act="act-01"]')).toHaveAttribute(
       "aria-current",
       "step"

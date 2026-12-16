@@ -135,6 +135,8 @@ function computeBranchBox(
 
 function measureWeatherCardBox(stage: HTMLDivElement): StageBox | null {
   if (typeof document === "undefined") return null;
+  const livingStage = document.querySelector("[data-living-stage]");
+  if (livingStage?.getAttribute("data-hud-interactive") === "false") return null;
   const el = document.querySelector("[data-region-weather-card]");
   if (!el) return null;
   const rect = el.getBoundingClientRect();
@@ -780,9 +782,12 @@ export const SumiInkBranch: React.FC = () => {
           const gustY = Math.max(-34, Math.min(34, -vy * 0.018));
           for (const p of leaves) {
             const weight = p.plane === "near" ? 1.0 : p.plane === "mid" ? 0.72 : 0.45;
-            p.wakeVx += gustX * weight * 0.32;
-            p.wakeVy += gustY * weight * 0.34;
-            p.wakeSpin += (vy > 0 ? -0.16 : 0.16) * weight;
+            p.wakeVx = Math.max(-95, Math.min(95, p.wakeVx + gustX * weight * 0.32));
+            p.wakeVy = Math.max(-95, Math.min(95, p.wakeVy + gustY * weight * 0.34));
+            p.wakeSpin = Math.max(
+              -1.8,
+              Math.min(1.8, p.wakeSpin + (vy > 0 ? -0.16 : 0.16) * weight)
+            );
           }
           if (
             Math.abs(vy) > 720 &&

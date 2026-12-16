@@ -27,6 +27,7 @@ export interface FirstFoldHudMotion {
   dockOffsetY: number;
   cueAlpha: number;
   interactive: boolean;
+  rulerVisible: boolean;
   headerElevated: boolean;
   canopyAlphaScale: number;
 }
@@ -47,6 +48,7 @@ export const DEFAULT_STAGE_POSE: AtlasStagePose = {
   pillsAlpha: 1,
 };
 
+// Aligned 1:1 with five 100vh desktop sections (0/4 = 0.00, 1/4 = 0.25, 2/4 = 0.50, 3/4 = 0.75, 4/4 = 1.00)
 export const ATLAS_ACTS: readonly AtlasActMeta[] = [
   {
     id: "act-01",
@@ -55,7 +57,7 @@ export const ATLAS_ACTS: readonly AtlasActMeta[] = [
     titleZh: "首屏星图",
     subtitleEn: "Living Particle Stage",
     anchorProgress: 0,
-    range: [0, 0.2],
+    range: [0, 0.16],
   },
   {
     id: "act-02",
@@ -63,8 +65,8 @@ export const ATLAS_ACTS: readonly AtlasActMeta[] = [
     code: "WORKS",
     titleZh: "旗舰长卷",
     subtitleEn: "Flagship Systems & Gateways",
-    anchorProgress: 0.3,
-    range: [0.2, 0.46],
+    anchorProgress: 0.25,
+    range: [0.16, 0.4],
   },
   {
     id: "act-03",
@@ -72,8 +74,8 @@ export const ATLAS_ACTS: readonly AtlasActMeta[] = [
     code: "INFRA",
     titleZh: "基建地平线",
     subtitleEn: "Global Edge Mesh Horizon",
-    anchorProgress: 0.57,
-    range: [0.46, 0.7],
+    anchorProgress: 0.5,
+    range: [0.4, 0.65],
   },
   {
     id: "act-04",
@@ -81,8 +83,8 @@ export const ATLAS_ACTS: readonly AtlasActMeta[] = [
     code: "CRAFT",
     titleZh: "墨尘工坊",
     subtitleEn: "Engineering Craft & Open Lab",
-    anchorProgress: 0.79,
-    range: [0.7, 0.88],
+    anchorProgress: 0.75,
+    range: [0.65, 0.88],
   },
   {
     id: "act-05",
@@ -90,7 +92,7 @@ export const ATLAS_ACTS: readonly AtlasActMeta[] = [
     code: "SEAL",
     titleZh: "终章落款",
     subtitleEn: "Archival Seal & Colophon",
-    anchorProgress: 0.96,
+    anchorProgress: 1,
     range: [0.88, 1],
   },
 ];
@@ -133,7 +135,7 @@ const POSE_ACT_02: AtlasStagePose = {
   offsetY: 0.02,
   scaleMultiplier: 1.24,
   arcBoost: 0.28,
-  pillsAlpha: 0.78,
+  pillsAlpha: 0.68,
 };
 
 const POSE_ACT_03: AtlasStagePose = {
@@ -141,7 +143,7 @@ const POSE_ACT_03: AtlasStagePose = {
   offsetY: -1.58,
   scaleMultiplier: 1.56,
   arcBoost: 0.72,
-  pillsAlpha: 0.56,
+  pillsAlpha: 0.28,
 };
 
 const POSE_ACT_04: AtlasStagePose = {
@@ -176,19 +178,19 @@ export function computeScrollChoreography(rawProgress: number): ScrollChoreograp
   const activeActId = ATLAS_ACTS[activeActIndex].id;
 
   let stagePose: AtlasStagePose;
-  if (progress < 0.22) {
-    stagePose = lerpPose(POSE_ACT_01, POSE_ACT_02, smoothstep(0.05, 0.21, progress));
-  } else if (progress < 0.5) {
-    stagePose = lerpPose(POSE_ACT_02, POSE_ACT_03, smoothstep(0.38, 0.49, progress));
-  } else if (progress < 0.74) {
-    stagePose = lerpPose(POSE_ACT_03, POSE_ACT_04, smoothstep(0.62, 0.73, progress));
+  if (progress < 0.23) {
+    stagePose = lerpPose(POSE_ACT_01, POSE_ACT_02, smoothstep(0.04, 0.22, progress));
+  } else if (progress < 0.48) {
+    stagePose = lerpPose(POSE_ACT_02, POSE_ACT_03, smoothstep(0.34, 0.47, progress));
+  } else if (progress < 0.73) {
+    stagePose = lerpPose(POSE_ACT_03, POSE_ACT_04, smoothstep(0.58, 0.72, progress));
   } else {
-    stagePose = lerpPose(POSE_ACT_04, POSE_ACT_05, smoothstep(0.82, 0.92, progress));
+    stagePose = lerpPose(POSE_ACT_04, POSE_ACT_05, smoothstep(0.82, 0.95, progress));
   }
 
-  const leftExit = smoothstep(0.02, 0.145, progress);
-  const rightExit = smoothstep(0.035, 0.16, progress);
-  const dockExit = smoothstep(0.045, 0.175, progress);
+  const leftExit = smoothstep(0.02, 0.135, progress);
+  const rightExit = smoothstep(0.03, 0.14, progress);
+  const dockExit = smoothstep(0.04, 0.155, progress);
   const cueExit = smoothstep(0.0, 0.045, progress);
 
   const hud: FirstFoldHudMotion = {
@@ -200,6 +202,7 @@ export function computeScrollChoreography(rawProgress: number): ScrollChoreograp
     dockOffsetY: 22 * dockExit,
     cueAlpha: 1 - cueExit,
     interactive: progress < 0.14,
+    rulerVisible: progress >= 0.14,
     headerElevated: progress > 0.025,
     canopyAlphaScale: lerp(1.0, 0.62, smoothstep(0.06, 0.24, progress)),
   };

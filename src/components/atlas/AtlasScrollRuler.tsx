@@ -4,7 +4,7 @@ import { ATLAS_ACTS, type AtlasActId, type AtlasActMeta } from "../../lib/scroll
 
 export interface AtlasScrollRulerProps {
   activeActId: AtlasActId;
-  isScrolled: boolean;
+  visible: boolean;
   onSelectAct: (act: AtlasActMeta) => void;
   progressBarRef: React.RefObject<HTMLDivElement | null>;
   sealBeadRef: React.RefObject<HTMLSpanElement | null>;
@@ -12,7 +12,7 @@ export interface AtlasScrollRulerProps {
 
 export const AtlasScrollRuler: React.FC<AtlasScrollRulerProps> = ({
   activeActId,
-  isScrolled,
+  visible,
   onSelectAct,
   progressBarRef,
   sealBeadRef,
@@ -22,27 +22,28 @@ export const AtlasScrollRuler: React.FC<AtlasScrollRulerProps> = ({
   return (
     <nav
       data-atlas-scroll-ruler
+      data-ruler-visible={visible ? "true" : "false"}
       aria-label="Atlas Chapter Scroll Ruler"
-      className={`fixed right-2.5 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-end gap-2.5 transition-opacity duration-500 lg:flex xl:right-3.5 ${
-        isScrolled ? "opacity-100" : "opacity-55 hover:opacity-100"
+      aria-hidden={!visible}
+      inert={!visible}
+      className={`group/ruler fixed right-2.5 top-1/2 z-30 hidden -translate-y-1/2 items-center transition-all duration-300 lg:flex xl:right-3.5 ${
+        visible
+          ? "pointer-events-auto translate-x-0 opacity-100"
+          : "pointer-events-none translate-x-3 opacity-0"
       }`}
     >
-      {/* Active Chapter Calligraphic Tag (reveals cleanly once first-fold weather card glides out) */}
-      <div
-        className={`pointer-events-none mr-1 text-right transition-all duration-300 ${
-          isScrolled ? "translate-x-0 opacity-100" : "translate-x-2 opacity-0"
-        }`}
-      >
-        <p className="font-atlas-mono text-[9.5px] font-semibold tracking-[0.16em] text-[var(--atlas-vermilion)]">
+      {/* Hover/Focus Calligraphic Chapter Badge (zero permanent width footprint so it never overlaps globe pills) */}
+      <div className="pointer-events-none absolute right-full mr-2.5 whitespace-nowrap rounded-xl border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/95 px-2.5 py-1 text-right opacity-0 shadow-xs backdrop-blur-md transition-all duration-200 group-hover/ruler:translate-x-0 group-hover/ruler:opacity-100 group-focus-within/ruler:translate-x-0 group-focus-within/ruler:opacity-100 translate-x-1.5">
+        <p className="font-atlas-mono text-[9px] font-semibold tracking-[0.16em] text-[var(--atlas-vermilion)]">
           ACT {activeAct.indexLabel} // {activeAct.code}
         </p>
-        <p className="text-[11px] font-medium tracking-wide text-[var(--atlas-ink-2)]">
+        <p className="text-[11px] font-medium tracking-wide text-[var(--atlas-ink)]">
           {activeAct.titleZh}
         </p>
       </div>
 
-      {/* Hairline Xuan-Paper Ruler Track + Vermilion Sliding Bead + 5 Chapter Ticks */}
-      <div className="atlas-card relative flex flex-col items-end gap-3 rounded-full px-1.5 py-3">
+      {/* Slim 32px Hairline Xuan-Paper Ruler Track + Vermilion Sliding Bead + 5 Chapter Ticks */}
+      <div className="atlas-card relative flex flex-col items-center gap-2.5 rounded-full px-1.5 py-3">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute top-3.5 bottom-3.5 left-1/2 w-[1.5px] -translate-x-1/2 rounded-full bg-[var(--atlas-line)]"
@@ -105,7 +106,7 @@ export const FirstFoldScrollCue: React.FC<FirstFoldScrollCueProps> = ({
       data-atlas-scroll-cue
       onClick={onScrollNext}
       aria-label="Scroll down to unroll flagship works"
-      className="group pointer-events-auto hidden items-center gap-2 rounded-full px-2.5 py-1 text-left transition-colors hover:text-[var(--atlas-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] lg:inline-flex"
+      className="group pointer-events-auto hidden items-center gap-2 rounded-full px-2 py-1 text-left transition-colors hover:text-[var(--atlas-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] lg:absolute lg:bottom-10 lg:left-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-30 lg:inline-flex xl:bottom-9"
     >
       <span
         aria-hidden="true"
