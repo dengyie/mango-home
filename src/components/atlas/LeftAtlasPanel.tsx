@@ -31,10 +31,13 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
   const barHeights = [34, 52, 42, 76, 58, 86, 46, 70, 62];
 
   return (
-    <aside className="relative z-20 flex w-full flex-col gap-3 xl:w-[320px] xl:shrink-0">
+    <aside
+      data-left-atlas-panel
+      className="atlas-left-panel relative z-20 flex w-full flex-col gap-3 lg:w-[clamp(270px,20.5vw,336px)] lg:shrink-0"
+    >
       {/* Editorial Header: Single-Line Italic Serif Parity */}
-      <section className="space-y-1.5 pt-1">
-        <div className="font-atlas-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--atlas-ink-3)]">
+      <section className="atlas-hero-block space-y-1.5 pt-0.5">
+        <div className="font-atlas-mono flex items-center gap-2 whitespace-nowrap text-[10px] uppercase tracking-[0.12em] text-[var(--atlas-ink-3)]">
           <span
             aria-hidden="true"
             className="h-1.5 w-1.5 rounded-full bg-[var(--atlas-cobalt)]"
@@ -43,15 +46,15 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
         </div>
 
         <h1 className="leading-[1.02] tracking-tight text-[var(--atlas-ink)]">
-          <span className="font-display-sans block text-[38px] font-bold leading-[0.94] tracking-[-0.035em] sm:text-[42px]">
+          <span className="font-display-sans block text-[36px] font-bold leading-[0.94] tracking-[-0.035em] lg:text-[clamp(30px,2.7vw,44px)]">
             LIVING
           </span>
-          <span className="font-editorial-serif block whitespace-nowrap text-[31px] italic font-normal leading-[1.08] sm:text-[36px]">
+          <span className="font-editorial-serif block whitespace-nowrap text-[29px] italic font-normal leading-[1.08] lg:text-[clamp(25px,2.2vw,37px)]">
             PARTICLE ATLAS.
           </span>
         </h1>
 
-        <p className="max-w-[276px] text-xs leading-relaxed text-[var(--atlas-ink-2)]">
+        <p className="max-w-[276px] text-xs leading-relaxed text-[var(--atlas-ink-2)] lg:max-w-[clamp(230px,18.2vw,298px)]">
           A living map of personal projects, AI gateways, and distributed systems —
           rendered in monochrome sumi-e ink particles.
         </p>
@@ -61,7 +64,7 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
       <section
         data-overview-card
         aria-label="Global Overview"
-        className="atlas-card w-full rounded-2xl p-4 xl:max-w-[278px]"
+        className="atlas-card w-full rounded-2xl p-4 lg:max-w-[clamp(266px,19.4vw,312px)]"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-atlas-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink-2)]">
@@ -104,7 +107,7 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
       <section
         data-core-services-card
         aria-label="Core Services"
-        className="atlas-card w-full rounded-2xl p-4 xl:max-w-[278px]"
+        className="atlas-card w-full rounded-2xl p-4 lg:max-w-[clamp(266px,19.4vw,312px)]"
       >
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="font-atlas-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink-2)]">
@@ -148,7 +151,7 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
                     · {svc.statusLabel}
                   </span>
                   {/* Delicate minimalist wave polyline motif */}
-                  <svg viewBox="0 0 36 12" className="h-3 w-8 text-[var(--atlas-cobalt)]/70" aria-hidden="true">
+                  <svg viewBox="0 0 36 12" className="h-3 w-5 shrink-0 text-[var(--atlas-cobalt)]/70 xl:w-8" aria-hidden="true">
                     <path
                       d={
                         idx % 2 === 0

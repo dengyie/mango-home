@@ -954,25 +954,29 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       glRenderer.setSize(viewWidth, viewHeight, false);
       camera.aspect = viewWidth / viewHeight;
 
-      const isMobile = viewWidth < 760;
+      const isMobile = viewWidth < 1024;
+      const aspect = viewWidth / Math.max(1, viewHeight);
       camera.fov = isMobile ? 42 : 33;
-      camera.position.set(0, 0, isMobile ? 5.25 : 4.9);
+      camera.position.set(0, 0, isMobile ? 5.05 : 5.55);
       camera.updateProjectionMatrix();
 
       if (isMobile) {
-        globeGroup.position.set(0, 0.04, 0);
-        globeGroup.scale.setScalar(0.95);
-        splashGroup.position.set(0, 0.04, 0);
-        splashGroup.scale.setScalar(0.92);
+        globeGroup.position.set(0, 0.03, 0);
+        globeGroup.scale.setScalar(1.0);
+        splashGroup.position.set(0, 0.03, 0);
+        splashGroup.scale.setScalar(0.96);
       } else {
-        globeGroup.position.set(0.03, 0.01, 0);
-        globeGroup.scale.setScalar(1.15);
-        splashGroup.position.set(0.03, 0.01, 0);
-        splashGroup.scale.setScalar(1.15);
+        // Monumental ~82% viewport height globe on widescreen, scaling down cleanly on narrower laptops
+        const aspectClamp = Math.min(1.0, Math.max(0.76, aspect / 1.5));
+        const desktopScale = 1.12 * aspectClamp;
+        globeGroup.position.set(0.02, 0.015, 0);
+        globeGroup.scale.setScalar(desktopScale);
+        splashGroup.position.set(0.02, 0.015, 0);
+        splashGroup.scale.setScalar(desktopScale);
       }
 
-      const scaleUnit = Math.min(viewWidth, viewHeight) / 680;
-      sharedUniforms.uScalePx.value = Math.max(0.65, Math.min(1.42, scaleUnit));
+      const scaleUnit = Math.min(viewWidth, viewHeight) / 720;
+      sharedUniforms.uScalePx.value = Math.max(0.65, Math.min(1.55, scaleUnit));
     };
 
     layoutStage();

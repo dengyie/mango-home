@@ -19,6 +19,7 @@ import {
   generateSumiBranchGraph,
 } from "../components/atlas/sumiBranchEngine";
 import { deformPolygon } from "../components/atlas/sumiWatercolorCore";
+import { getSumiArtUrl } from "../components/atlas/RegionWeatherCard";
 import { getProjectArtKind } from "../components/atlas/sumiScenePainter";
 import { mapWmoWeatherCode, resolveCityLandmark } from "../lib/visitorWeather";
 import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
@@ -115,8 +116,25 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       "vault",
     ]);
     for (const proj of PROJECTS) {
-      expect(validKinds.has(getProjectArtKind(proj.id))).toBe(true);
+      const artKind = getProjectArtKind(proj.id);
+      expect(validKinds.has(artKind)).toBe(true);
+      expect(
+        getSumiArtUrl({
+          mode: "project",
+          artKind,
+          pinColor: proj.pinColor,
+        })
+      ).toBe(`/sumi-art/project-${artKind}.webp`);
     }
+    expect(
+      getSumiArtUrl({ mode: "hub", landmark: "tokyo", weatherKind: "cloudy" })
+    ).toBe("/sumi-art/landmark-tokyo.webp");
+    expect(
+      getSumiArtUrl({ mode: "visitor", landmark: "paris", weatherKind: "breeze" })
+    ).toBe("/sumi-art/landmark-paris.webp");
+    expect(
+      getSumiArtUrl({ mode: "visitor", landmark: "singapore", weatherKind: "rain" })
+    ).toBe("/sumi-art/landmark-singapore.webp");
   });
 
   it("keeps Earth sumi-e particles strictly monochrome/ivory while generating bounded calligraphy curves and arc pulses", () => {
@@ -211,6 +229,10 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(screen.getByText("PARTICLE ATLAS.")).toBeInTheDocument();
 
     expect(document.querySelector("[data-sumi-ink-branch]")).toBeTruthy();
+    expect(document.querySelector("[data-sumi-branch-art]")).toHaveAttribute(
+      "src",
+      "/sumi-art/maple-branch.webp"
+    );
     expect(document.querySelector("[data-sumi-branch-canvas]")).toBeTruthy();
     expect(document.querySelectorAll("[data-matrix-card]").length).toBe(0);
 
@@ -228,6 +250,10 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     const weatherCard = document.querySelector("[data-region-weather-card]") as HTMLElement;
     expect(weatherCard).toBeTruthy();
     expect(weatherCard).toHaveAttribute("data-card-mode", "visitor");
+    expect(weatherCard.querySelector("[data-sumi-card-art]")).toHaveAttribute(
+      "src",
+      "/sumi-art/landmark-tokyo.webp"
+    );
     expect(weatherCard.querySelector("[data-sumi-card-canvas]")).toBeTruthy();
 
     // Wait for mocked live GeoJS + Open-Meteo weather update (never exposes raw IP)

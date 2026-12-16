@@ -175,12 +175,45 @@ body {
   animation: atlas-orbit-spin 22s linear infinite;
 }
 
+/* Gentle Breeze Sway for Top-Right Sumi-e Maple Canopy */
+@keyframes atlas-maple-sway {
+  0%,
+  100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(-1.15deg) translate3d(-2px, 1.5px, 0);
+  }
+}
+
+.atlas-maple-sway {
+  transform-origin: 96% 18%;
+  animation: atlas-maple-sway 7.2s ease-in-out infinite;
+}
+
+/* Compact vertical adaptation for shorter laptops (e.g. 1280x720, 1366x768) */
+@media (max-height: 790px) and (min-width: 1024px) {
+  .atlas-left-panel {
+    gap: 0.5rem;
+  }
+
+  .atlas-left-panel .atlas-card {
+    padding: 0.7rem 0.85rem;
+  }
+
+  .atlas-left-panel [data-core-service-row] {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .atlas-card {
     transition: none;
   }
 
-  .atlas-orbit-spin {
+  .atlas-orbit-spin,
+  .atlas-maple-sway {
     animation: none !important;
   }
 }

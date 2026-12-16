@@ -160,16 +160,16 @@ export const HomePage: React.FC = () => {
   return (
     <div
       data-paper-tone={paperTone}
-      className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)] xl:h-screen xl:overflow-hidden"
+      className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)] lg:h-screen lg:overflow-hidden"
     >
-      {/* Compact Procedural Top-Right Sumi-e Branch & Drifting Ginkgo Leaves */}
+      {/* Top-Right Edge-Pinned Museum Sumi-e Maple Canopy & Drifting Maple Leaves */}
       <SumiInkBranch />
 
-      {/* ── PHASE 1 FIRST FOLD: 100vh Living Particle Atlas Exhibition Stage ── */}
+      {/* ── PHASE 1 FIRST FOLD: 100vh Edge-Pinned Monumental Particle Atlas Exhibition Stage ── */}
       <section
         data-living-stage
         aria-label="Living Particle Atlas Showcase"
-        className="relative flex min-h-screen flex-col justify-between xl:h-screen xl:overflow-hidden"
+        className="relative flex min-h-screen w-full flex-col justify-between lg:h-screen lg:overflow-hidden"
       >
         <TopNav
           paperTone={paperTone}
@@ -182,9 +182,9 @@ export const HomePage: React.FC = () => {
           onOpenCommandPalette={() => setCmdkOpen(true)}
         />
 
-        {/* Primary Stage: Full-Bleed Lazy Sculptural Sumi-e WebGL Earth Canvas */}
-        <div className="relative mx-auto flex w-full max-w-[1520px] flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-8 lg:px-10 xl:block">
-          <div className="order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] xl:absolute xl:inset-0 xl:order-none xl:h-full">
+        {/* Primary Stage: Full-Viewport 100vw×100vh Sculptural Sumi-e WebGL Earth Canvas + Edge-Pinned Panels */}
+        <div className="relative flex w-full flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-6 lg:static lg:block lg:p-0">
+          <div className="order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] lg:pointer-events-auto lg:absolute lg:inset-0 lg:order-none lg:h-full lg:w-full">
             <Suspense
               fallback={
                 <div
@@ -212,7 +212,8 @@ export const HomePage: React.FC = () => {
             </Suspense>
           </div>
 
-          <div className="order-1 xl:pointer-events-auto xl:absolute xl:top-3 xl:left-10 xl:z-20">
+          {/* Left Editorial Identity + Edge-Pinned Overview & Core Services */}
+          <div className="order-1 lg:pointer-events-auto lg:absolute lg:top-[clamp(4.1rem,7.2vh,6.0rem)] lg:left-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-20">
             <LeftAtlasPanel
               activeProjectId={activeProject?.id ?? selectedProject?.id ?? null}
               onHoverProject={handleHoverProject}
@@ -220,8 +221,8 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Right Card: Visitor IP Weather -> Hub Monument -> Project Feature Sumi-e Painting */}
-          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[38%] xl:right-10 xl:z-20">
+          {/* Right Edge-Pinned Card: Visitor IP Weather -> Hub Monument -> Project Feature Sumi-e Painting */}
+          <div className="order-3 lg:pointer-events-auto lg:absolute lg:top-[44%] lg:right-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-20">
             <RegionWeatherCard
               visitorWeather={visitorWeather}
               activeHub={activeHub}

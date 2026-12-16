@@ -61,9 +61,9 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
   }, []);
 
   return (
-    <div className="relative z-30 mx-auto flex w-full max-w-[1520px] shrink-0 flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-1 sm:px-8 lg:px-10">
+    <div className="relative z-30 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-1 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-3 lg:px-[clamp(1.1rem,2.4vw,2.75rem)]">
       {/* Live Imperial Coordinates & FPS Readout */}
-      <div className="font-atlas-mono hidden items-center gap-2 text-[10px] tracking-wider text-[var(--atlas-ink-3)] xl:flex">
+      <div className="font-atlas-mono hidden items-center justify-self-start gap-2 text-[10px] tracking-wider text-[var(--atlas-ink-3)] xl:flex">
         <svg
           viewBox="0 0 18 18"
           aria-hidden="true"
@@ -79,7 +79,7 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
       </div>
 
       {/* Center Frosted Particle Layer Controls + Primary CTA */}
-      <div className="atlas-card mx-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 sm:gap-2">
+      <div className="atlas-card mx-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 sm:gap-2 lg:col-start-2 lg:mx-0 lg:justify-self-center">
         {/* Miniature Orbiting Sumi Planet Emblem */}
         <svg
           viewBox="0 0 24 24"
@@ -171,7 +171,7 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
       </div>
 
       {/* Right Quick Links + Archival Copyright */}
-      <div className="hidden items-center gap-3 xl:flex">
+      <div className="hidden items-center justify-self-end gap-3 xl:flex">
         <div className="flex items-center gap-2 text-[var(--atlas-ink-2)]">
           <a
             href="https://github.com/dengyie"

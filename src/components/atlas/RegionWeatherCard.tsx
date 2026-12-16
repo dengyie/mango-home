@@ -1,5 +1,5 @@
 // 已查 awesome-ui v3.19.0 registry 无对应组件（水墨微景天气与项目特征画卷卡片专属组件），图标复用 UiIcon (#0)。
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   getHubProjects,
   type ProjectItem,
@@ -22,6 +22,13 @@ export interface RegionWeatherCardProps {
   onSelectProject: (project: ProjectItem) => void;
   onResetToVisitorWeather: () => void;
   onOpenArchive: () => void;
+}
+
+export function getSumiArtUrl(spec: SumiCardSceneSpec): string {
+  if (spec.mode === "project") {
+    return `/sumi-art/project-${spec.artKind}.webp`;
+  }
+  return `/sumi-art/landmark-${spec.landmark}.webp`;
 }
 
 const InkWeatherGlyph: React.FC<{ kind: WeatherKind }> = ({ kind }) => {
@@ -121,6 +128,16 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
     };
   }, [activeProject, activeHub, visitorWeather]);
 
+  const artUrl = getSumiArtUrl(sceneSpec);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const artReady = loadedUrl === artUrl && failedUrl !== artUrl;
+
+  const artReadyRef = useRef(artReady);
+  useEffect(() => {
+    artReadyRef.current = artReady;
+  }, [artReady]);
+
   useEffect(() => {
     const card = cardRef.current;
     const canvas = canvasRef.current;
@@ -134,14 +151,20 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    let cssW = Math.max(220, card.clientWidth || 266);
-    let cssH = Math.max(140, card.clientHeight || 172);
+    let cssW = Math.max(220, card.clientWidth || 268);
+    let cssH = Math.max(140, card.clientHeight || 176);
     let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-    let bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
+    let bakedBg: HTMLCanvasElement | null = null;
+
+    const ensureBakedFallback = () => {
+      if (!bakedBg && !artReadyRef.current) {
+        bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
+      }
+    };
 
     const resizeCanvas = () => {
-      const nextW = Math.max(220, card.clientWidth || 266);
-      const nextH = Math.max(140, card.clientHeight || 172);
+      const nextW = Math.max(220, card.clientWidth || 268);
+      const nextH = Math.max(140, card.clientHeight || 176);
       const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
       if (Math.abs(nextW - cssW) < 2 && Math.abs(nextH - cssH) < 2 && nextDpr === dpr) {
         return;
@@ -151,7 +174,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       dpr = nextDpr;
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
-      bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
+      bakedBg = null;
     };
 
     canvas.width = Math.round(cssW * dpr);
@@ -170,7 +193,12 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
-      ctx.drawImage(bakedBg, 0, 0, cssW, cssH);
+      if (!artReadyRef.current) {
+        ensureBakedFallback();
+        if (bakedBg) {
+          ctx.drawImage(bakedBg, 0, 0, cssW, cssH);
+        }
+      }
       if (!reducedMotion) {
         paintAnimatedSceneOverlay(ctx, sceneSpec, cssW, cssH, timeSec);
       }
@@ -246,7 +274,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       intersectionObserver?.disconnect();
       document.removeEventListener("visibilitychange", onVisChange);
     };
-  }, [sceneSpec]);
+  }, [sceneSpec, artReady]);
 
   const hubProjects = activeHub ? getHubProjects(activeHub.id).slice(0, 2) : [];
 
@@ -265,9 +293,27 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       data-region-weather-card
       data-card-mode={mode}
       aria-label="Sumi-e Climate & Project Feature Card"
-      className="atlas-card atlas-sumi-card relative z-20 w-full overflow-hidden rounded-2xl p-4 xl:w-[266px]"
+      className="atlas-card atlas-sumi-card relative z-20 w-full overflow-hidden rounded-2xl p-4 lg:min-h-[clamp(156px,18.5vh,200px)] lg:w-[clamp(250px,18.2vw,302px)]"
     >
-      {/* Full-Bleed Animated Sumi-e Miniature Painting Canvas */}
+      {/* GPT Museum Sumi-e Artwork Layer (physical paper multiply blend, zero visible square borders) */}
+      {failedUrl !== artUrl && (
+        <img
+          src={artUrl}
+          alt=""
+          data-sumi-card-art
+          aria-hidden="true"
+          decoding="async"
+          onLoad={() => {
+            setFailedUrl((f) => (f === artUrl ? null : f));
+            setLoadedUrl(artUrl);
+          }}
+          onError={() => setFailedUrl(artUrl)}
+          className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-right-bottom mix-blend-multiply transition-opacity duration-300"
+          style={{ opacity: artReady ? 0.96 : 0 }}
+        />
+      )}
+
+      {/* 30 FPS Atmospheric Overlay + Automatic Canvas Fallback while image loads */}
       <canvas
         ref={canvasRef}
         data-sumi-card-canvas
@@ -275,10 +321,10 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
 
-      {/* Soft Left-to-Right Warm Paper Scrim preserving text contrast while spotlighting Sumi-e brushwork */}
+      {/* Subtle Left Readability Scrim preserving paper lightness without clipping right brushwork */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--atlas-surface-solid)]/84 via-[var(--atlas-surface-solid)]/34 to-transparent"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--atlas-surface-solid)]/80 via-[var(--atlas-surface-solid)]/20 to-transparent"
       />
 
       {/* Foreground Typographic Layer */}
@@ -311,7 +357,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                   onClick={onResetToVisitorWeather}
                   aria-label="Return to local weather"
                   title="返回实时天气"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/80 text-[10px] text-[var(--atlas-ink-2)] transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/85 text-[10px] text-[var(--atlas-ink-2)] backdrop-blur-xs transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
                 >
                   ↺
                 </button>
@@ -319,14 +365,14 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                   type="button"
                   onClick={() => onSelectProject(activeProject)}
                   aria-label="Open project details"
-                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-[var(--atlas-ink-2)] transition-colors hover:text-[var(--atlas-ink)]"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--atlas-surface-solid)]/75 text-xs text-[var(--atlas-ink-2)] backdrop-blur-xs transition-colors hover:text-[var(--atlas-ink)]"
                 >
                   ↗
                 </button>
               </div>
             </div>
 
-            <div className="mt-2.5 min-h-[108px] max-w-[162px]">
+            <div className="mt-2.5 min-h-[108px] max-w-[164px]">
               <h3 className="font-display-sans text-[15px] font-semibold leading-snug tracking-tight text-[var(--atlas-ink)]">
                 {activeProject.name}
               </h3>
@@ -341,7 +387,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                 {activeProject.tags.slice(0, 2).map((tag) => (
                   <span
                     key={tag}
-                    className="font-atlas-mono rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/85 px-1.5 py-0.5 text-[9px] text-[var(--atlas-ink-2)]"
+                    className="font-atlas-mono rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/88 px-1.5 py-0.5 text-[9px] text-[var(--atlas-ink-2)]"
                   >
                     {tag}
                   </span>
@@ -409,7 +455,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                     onClick={onResetToVisitorWeather}
                     aria-label="Return to local weather"
                     title="返回本地天气"
-                    className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/80 text-[10px] text-[var(--atlas-ink-2)] transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/85 text-[10px] text-[var(--atlas-ink-2)] backdrop-blur-xs transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
                   >
                     ↺
                   </button>
@@ -418,7 +464,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                   type="button"
                   onClick={onOpenArchive}
                   aria-label="Inspect region archive"
-                  className="font-atlas-mono inline-flex h-5 w-5 items-center justify-center text-xs text-[var(--atlas-ink-2)] transition-colors hover:text-[var(--atlas-ink)]"
+                  className="font-atlas-mono inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--atlas-surface-solid)]/75 text-xs text-[var(--atlas-ink-2)] backdrop-blur-xs transition-colors hover:text-[var(--atlas-ink)]"
                 >
                   ↗
                 </button>
@@ -452,7 +498,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                     key={p.id}
                     type="button"
                     onClick={() => onSelectProject(p)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left text-[11px] text-[var(--atlas-ink-2)] transition-colors hover:bg-[var(--atlas-surface-solid)]/80 hover:text-[var(--atlas-ink)]"
+                    className="flex w-full items-center justify-between gap-2 rounded-lg bg-[var(--atlas-surface-solid)]/84 px-1.5 py-1 text-left text-[11px] text-[var(--atlas-ink-2)] backdrop-blur-xs transition-colors hover:bg-[var(--atlas-surface-solid)]/96 hover:text-[var(--atlas-ink)]"
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <UiIcon name="layers" size={11} className="shrink-0 text-[var(--atlas-ink-3)]" />

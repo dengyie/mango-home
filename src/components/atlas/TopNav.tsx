@@ -20,12 +20,12 @@ export const TopNav: React.FC<TopNavProps> = ({
   onOpenCommandPalette,
 }) => {
   return (
-    <header className="relative z-30 mx-auto flex w-full max-w-[1520px] shrink-0 items-center justify-between gap-3 px-4 pt-3.5 pb-1.5 sm:px-8 lg:px-10">
+    <header className="relative z-30 flex w-full shrink-0 items-center justify-between gap-3 border-b border-[var(--atlas-line-faint)] px-4 pt-3.5 pb-2 sm:px-6 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-[clamp(1.1rem,2.4vw,2.75rem)]">
       {/* Left Brand Identifier with Archival Bracket Emblem */}
       <button
         type="button"
         onClick={onResetAtlas}
-        className="group shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)]"
+        className="group shrink-0 justify-self-start text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)]"
       >
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           <svg
@@ -57,7 +57,7 @@ export const TopNav: React.FC<TopNavProps> = ({
       {/* Center Minimal Gallery Navigation */}
       <nav
         aria-label="Primary Navigation"
-        className="font-atlas-mono hidden items-center gap-1 rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface)] px-2 py-1 text-[10.5px] uppercase tracking-[0.12em] backdrop-blur-md lg:flex"
+        className="font-atlas-mono hidden justify-self-center items-center gap-1 rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface)] px-2 py-1 text-[10.5px] uppercase tracking-[0.12em] backdrop-blur-md lg:flex"
       >
         <button
           type="button"
@@ -102,7 +102,7 @@ export const TopNav: React.FC<TopNavProps> = ({
       </nav>
 
       {/* Right Utility Actions */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+      <div className="flex shrink-0 justify-self-end items-center gap-2 sm:gap-2.5">
         <button
           type="button"
           onClick={onOpenAbout}
