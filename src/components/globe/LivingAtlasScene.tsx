@@ -1610,7 +1610,13 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
                 onHoverHub(null);
               }}
               onClick={() => onSelectHub(hub)}
-              style={{ opacity: 0, left: 0, top: 0 }}
+              style={{
+                opacity: 0,
+                left: 0,
+                top: 0,
+                transform: "translate3d(-9999px, -9999px, 0)",
+                transitionProperty: "border-color, background-color, box-shadow",
+              }}
               className={`atlas-card absolute z-20 flex items-center gap-2 rounded-xl px-3 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] ${
                 isActive ? "border-[var(--atlas-line-strong)] bg-[var(--atlas-surface-solid)]" : ""
               }`}
