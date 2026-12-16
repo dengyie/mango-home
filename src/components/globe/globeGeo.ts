@@ -228,11 +228,11 @@ export function shortestAngleDelta(from: number, to: number): number {
 export function getParticleBudget(reducedMotion = false): ParticleBudget {
   if (typeof window === "undefined") {
     return {
-      washCount: 4400,
-      grainCount: 12500,
-      mistCount: 2800,
-      weatherCount: 1200,
-      splashCount: 2200,
+      washCount: 2400,
+      grainCount: 4200,
+      mistCount: 800,
+      weatherCount: 680,
+      splashCount: 440,
       spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
@@ -243,11 +243,11 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
     typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
   if (reducedMotion || width < 768 || cores <= 2) {
     return {
-      washCount: 2400,
-      grainCount: 6800,
-      mistCount: 1500,
-      weatherCount: 650,
-      splashCount: 1100,
+      washCount: 1400,
+      grainCount: 2400,
+      mistCount: 450,
+      weatherCount: 400,
+      splashCount: 240,
       spiritCount: 0,
       arcSparksPerArc: 1,
       tier: "compact",
@@ -255,22 +255,22 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
   }
   if (cores <= 4 || width < 1280) {
     return {
-      washCount: 4400,
-      grainCount: 12500,
-      mistCount: 2800,
-      weatherCount: 1200,
-      splashCount: 2200,
+      washCount: 2400,
+      grainCount: 4200,
+      mistCount: 800,
+      weatherCount: 680,
+      splashCount: 440,
       spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
     };
   }
   return {
-    washCount: 6800,
-    grainCount: 19500,
-    mistCount: 4200,
-    weatherCount: 1900,
-    splashCount: 3400,
+    washCount: 3600,
+    grainCount: 6200,
+    mistCount: 1100,
+    weatherCount: 950,
+    splashCount: 640,
     spiritCount: 0,
     arcSparksPerArc: 2,
     tier: "gallery",
@@ -454,49 +454,30 @@ export function buildInkLandParticles(
   const sizes = new Float32Array(targetCount);
   const phases = new Float32Array(targetCount);
 
-  const charredInk = [0.043, 0.047, 0.055]; // #0B0C0E
-  const deepSumi = [0.086, 0.092, 0.104]; // #16171B
-  const charcoal = [0.165, 0.173, 0.188]; // #2A2C30
-  const slateInk = [0.295, 0.306, 0.328]; // #4B4E54
-  const dilutedAsh = [0.495, 0.506, 0.522]; // #7E8185
-  const ivoryPinpoint = [0.98, 0.961, 0.91]; // #FAF5E8 (|R-B| = 0.07 < 0.08)
+  // Song-dynasty warm pine-soot & tea-umber micro-stipples (R >= G >= B, |R - B| < 0.08 invariant)
+  const deepPine = [0.235, 0.220, 0.196];
+  const warmUmber = [0.345, 0.326, 0.296];
+  const midTea = [0.495, 0.472, 0.438];
+  const paleTea = [0.665, 0.642, 0.605];
+  const ivoryPinpoint = [0.98, 0.956, 0.908];
 
   const cellLngStep = 360 / ATLAS_WIDTH;
   const cellLatStep = 180 / ATLAS_HEIGHT;
-  const band1End = Math.floor(targetCount * 0.42);
-  const band2End = Math.floor(targetCount * 0.84);
+  const coastSplit = Math.floor(targetCount * 0.28);
 
   for (let i = 0; i < targetCount; i += 1) {
-    const isBand1Coast = i < band1End && sampler.coastCells.length > 0;
-    const isBand3Escape = i >= band2End && sampler.coastCells.length > 0;
-
-    const cell =
-      isBand1Coast || isBand3Escape
-        ? pickCell(sampler.coastCells, sampler.coastCdf, rng)
-        : pickCell(sampler.interiorCells, sampler.interiorCdf, rng);
+    const isCoast = i < coastSplit && sampler.coastCells.length > 0;
+    const cell = isCoast
+      ? pickCell(sampler.coastCells, sampler.coastCdf, rng)
+      : pickCell(sampler.interiorCells, sampler.interiorCdf, rng);
 
     const baseLng = (cell.col / ATLAS_WIDTH) * 360 - 180;
     const baseLat = 90 - (cell.row / ATLAS_HEIGHT) * 180;
-    let lng = baseLng + rng() * cellLngStep;
-    let lat = baseLat - rng() * cellLatStep;
+    const lng = baseLng + rng() * cellLngStep;
+    const lat = Math.max(-85, Math.min(85, baseLat - rng() * cellLatStep));
 
-    let rShell: number;
-    if (isBand1Coast) {
-      // Crisp double-stroke coastal sediment with tight capillary jitter
-      lng += (rng() - 0.5) * 0.65;
-      lat += (rng() - 0.5) * 0.55;
-      rShell = radius * (1.003 + rng() * 0.008);
-    } else if (isBand3Escape) {
-      // Directional Sumi-e rim dissolution: organic ink flecks peeling mostly along coastal ink plumes (never uniform confetti)
-      const radialDrift = Math.pow(rng(), 2.35);
-      lng += (rng() - 0.5) * (0.9 + radialDrift * 2.6);
-      lat += (rng() - 0.5) * (0.8 + radialDrift * 2.1);
-      rShell = radius * (1.004 + radialDrift * 0.052);
-    } else {
-      rShell = radius * (1.001 + rng() * 0.008);
-    }
-    lat = Math.max(-85, Math.min(85, lat));
-
+    // Strictly bounded inside continental surface (zero outer escaping black confetti gravel)
+    const rShell = radius * (1.001 + rng() * 0.004);
     const vec = latLngToVector3(lat, lng, rShell);
     positions[i * 3] = vec.x;
     positions[i * 3 + 1] = vec.y;
@@ -508,28 +489,21 @@ export function buildInkLandParticles(
     let rgb: number[];
     let sz: number;
 
-    if (!isBand3Escape && Math.abs(lat) < 58 && speck < (isBand1Coast ? 0.11 : 0.125)) {
+    if (Math.abs(lat) < 56 && speck < (isCoast ? 0.14 : 0.12)) {
       rgb = ivoryPinpoint;
-      sz = 1.55 + rng() * 1.95;
-    } else if (isBand3Escape) {
-      const bigSplatter = speck < 0.10;
-      rgb = bigSplatter ? charredInk : speck < 0.58 ? deepSumi : charcoal;
-      sz = bigSplatter ? 3.2 + rng() * 2.6 : 1.05 + rng() * 1.15;
-    } else if (isBand1Coast) {
-      rgb = speck < 0.64 ? charredInk : speck < 0.90 ? deepSumi : charcoal;
-      sz = 1.2 + rng() * 1.4;
-    } else if (wash < 0.34) {
-      rgb = dilutedAsh;
-      sz = 1.05 + rng() * 1.15;
+      sz = 1.35 + rng() * 1.45;
+    } else if (wash < 0.32) {
+      rgb = paleTea;
+      sz = 0.85 + rng() * 0.85;
     } else if (wash < 0.58) {
-      rgb = slateInk;
-      sz = 1.1 + rng() * 1.25;
+      rgb = midTea;
+      sz = 0.95 + rng() * 0.95;
     } else if (wash < 0.82) {
-      rgb = charcoal;
-      sz = 1.15 + rng() * 1.35;
+      rgb = warmUmber;
+      sz = 1.0 + rng() * 1.05;
     } else {
-      rgb = deepSumi;
-      sz = 1.2 + rng() * 1.45;
+      rgb = deepPine;
+      sz = 1.05 + rng() * 1.1;
     }
 
     colors[i * 3] = rgb[0];
@@ -564,8 +538,8 @@ export function buildInkCalligraphySplashes(
   const pt = new THREE.Vector3();
   const ptNext = new THREE.Vector3();
   const tang = new THREE.Vector3();
-  const streamSplit = Math.floor(targetCount * 0.5);
-  const maxAllowedRadius = radius * 1.44;
+  const streamSplit = Math.floor(targetCount * 0.35);
+  const maxAllowedRadius = radius * 1.13;
 
   for (let i = 0; i < targetCount; i += 1) {
     if (i < streamSplit) {
@@ -590,25 +564,14 @@ export function buildInkCalligraphySplashes(
         pt.setLength(maxAllowedRadius);
       }
 
-      const roll = rng();
-      const isBoldSplatter = roll < 0.14;
-      const isCloudWisp = !isBoldSplatter && roll > 0.72;
-      const shade = isBoldSplatter
-        ? 0.055 + rng() * 0.09
-        : isCloudWisp
-          ? 0.38 + rng() * 0.24
-          : 0.18 + rng() * 0.24;
+      const shade = 0.64 + rng() * 0.18;
       positions[i * 3] = pt.x;
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
-      colors[i * 3] = shade;
-      colors[i * 3 + 1] = shade;
-      colors[i * 3 + 2] = shade;
-      sizes[i] = isBoldSplatter
-        ? 2.8 + rng() * 2.5
-        : isCloudWisp
-          ? 8.0 + rng() * 7.2
-          : 0.95 + rng() * 1.35;
+      colors[i * 3] = shade + 0.02;
+      colors[i * 3 + 1] = shade + 0.008;
+      colors[i * 3 + 2] = shade - 0.015;
+      sizes[i] = 8.5 + rng() * 8.0;
       phases[i] = t * Math.PI * 2 + rng() * 0.8;
       speeds[i] = 0.32 + rng() * 0.58;
       tangents[i * 3] = tang.x;
@@ -632,7 +595,7 @@ export function buildInkCalligraphySplashes(
 
       const angle = anchorAngle + (rng() - 0.5) * fanSpan;
       const puffRadial = Math.pow(rng(), 1.15);
-      const curlRadius = radius * (1.03 + puffRadial * 0.31);
+      const curlRadius = radius * (1.01 + puffRadial * 0.11);
       pt.set(
         Math.cos(angle) * curlRadius,
         Math.sin(angle) * curlRadius * 0.94,
@@ -646,12 +609,11 @@ export function buildInkCalligraphySplashes(
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
 
-      const isSmokeBlot = rng() < 0.76;
-      const shade = isSmokeBlot ? 0.30 + rng() * 0.26 : 0.08 + rng() * 0.16;
-      colors[i * 3] = shade;
-      colors[i * 3 + 1] = shade;
-      colors[i * 3 + 2] = shade;
-      sizes[i] = isSmokeBlot ? 9.5 + rng() * 9.5 : 1.15 + rng() * 1.85;
+      const shade = 0.66 + rng() * 0.18;
+      colors[i * 3] = shade + 0.02;
+      colors[i * 3 + 1] = shade + 0.008;
+      colors[i * 3 + 2] = shade - 0.015;
+      sizes[i] = 10.0 + rng() * 9.5;
       phases[i] = rng() * Math.PI * 2;
       speeds[i] = 0.18 + rng() * 0.34;
       tangents[i * 3] = Math.cos(angle + Math.PI * 0.5) * 0.75;

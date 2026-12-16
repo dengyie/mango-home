@@ -77,7 +77,7 @@ export const SumiEarthBackdrop: React.FC<SumiEarthBackdropProps> = ({
           data-sumi-earth-underpaint
           decoding="async"
           fetchPriority="high"
-          className={`atlas-earth-underpaint h-full w-full select-none object-contain ${
+          className={`atlas-earth-underpaint h-full w-full select-none object-contain mix-blend-multiply ${
             phase === "fallback" ? "opacity-95" : ""
           }`}
         />

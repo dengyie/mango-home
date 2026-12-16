@@ -158,7 +158,16 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     const land = buildInkLandParticles(1500, 1.18);
     expect(land.count).toBe(1500);
     for (let i = 0; i < land.count; i += 1) {
-      expect(Math.abs(land.colors[i * 3] - land.colors[i * 3 + 2])).toBeLessThan(0.08);
+      const rCol = land.colors[i * 3];
+      const bCol = land.colors[i * 3 + 2];
+      expect(rCol).toBeGreaterThanOrEqual(bCol);
+      expect(Math.abs(rCol - bCol)).toBeLessThan(0.08);
+      const rad = Math.hypot(
+        land.positions[i * 3],
+        land.positions[i * 3 + 1],
+        land.positions[i * 3 + 2]
+      );
+      expect(rad).toBeLessThanOrEqual(1.18 * 1.008);
     }
 
     const radius = 1.18;
