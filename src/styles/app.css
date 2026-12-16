@@ -301,7 +301,21 @@ body {
   .atlas-earth-underpaint,
   .atlas-ink-ripple,
   .atlas-enso-spin,
-  .atlas-scroll-drop {
+  .atlas-scroll-drop,
+  .atlas-tether-flow {
     animation: none !important;
   }
+}
+
+@keyframes atlas-tether-dash {
+  from {
+    stroke-dashoffset: 18;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.atlas-tether-flow {
+  animation: atlas-tether-dash 1.9s linear infinite;
 }

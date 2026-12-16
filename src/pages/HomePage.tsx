@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatLatLng,
+  getProjectById,
   getRegionHub,
   PROJECTS,
   REGION_HUBS,
@@ -31,7 +32,7 @@ import { RegionWeatherCard } from "../components/atlas/RegionWeatherCard";
 import { AtlasControlDock } from "../components/atlas/AtlasControlDock";
 import { AtlasScrollRuler, FirstFoldScrollCue } from "../components/atlas/AtlasScrollRuler";
 import { AtlasStageChapters } from "../components/atlas/AtlasStageChapters";
-import type { LivingFocusTarget } from "../components/globe/LivingAtlasScene";
+import type { LivingFocusTarget, LivingTetherProjection } from "../components/globe/LivingAtlasScene";
 
 const isJsdomEnv = typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent);
 
@@ -72,6 +73,15 @@ export const HomePage: React.FC = () => {
   const rulerBarRef = useRef<HTMLDivElement | null>(null);
   const rulerBeadRef = useRef<HTMLSpanElement | null>(null);
 
+  // Act 02 60-FPS Golden Meridian Tether Overlay Refs (zero React state churn per frame)
+  const act2CardAnchorRef = useRef<HTMLDivElement | null>(null);
+  const tetherSvgRef = useRef<SVGSVGElement | null>(null);
+  const tetherGlowPathRef = useRef<SVGPathElement | null>(null);
+  const tetherMainPathRef = useRef<SVGPathElement | null>(null);
+  const tetherOriginDotRef = useRef<SVGCircleElement | null>(null);
+  const tetherTargetDotRef = useRef<SVGCircleElement | null>(null);
+  const tetherTargetRingRef = useRef<SVGCircleElement | null>(null);
+
   const [paperTone, setPaperTone] = useState<"rice" | "ivory">("rice");
   const [visitorWeather, setVisitorWeather] = useState<VisitorWeatherData>(
     DEFAULT_VISITOR_WEATHER
@@ -81,6 +91,7 @@ export const HomePage: React.FC = () => {
   const [hoveredProject, setHoveredProject] = useState<ProjectItem | null>(null);
   const [pinnedProject, setPinnedProject] = useState<ProjectItem | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
+  const [act2SpotlightId, setAct2SpotlightId] = useState<string>("mango-api");
 
   const [focusTarget, setFocusTarget] = useState<LivingFocusTarget | null>(null);
   const [pulseNonce, setPulseNonce] = useState(0);
@@ -94,6 +105,9 @@ export const HomePage: React.FC = () => {
   const [atlasProgress, setAtlasProgress] = useState(20);
 
   const [activeActId, setActiveActId] = useState<AtlasActId>("act-01");
+  const activeActIdRef = useRef<AtlasActId>("act-01");
+  activeActIdRef.current = activeActId;
+
   const [hudInteractive, setHudInteractive] = useState(true);
   const [rulerVisible, setRulerVisible] = useState(false);
   const [headerElevated, setHeaderElevated] = useState(false);
@@ -112,6 +126,17 @@ export const HomePage: React.FC = () => {
     const id = hoveredHubId ?? userHubId;
     return id ? getRegionHub(id) : null;
   }, [hoveredHubId, userHubId]);
+
+  const act2SpotlightProject = useMemo(
+    () => getProjectById(act2SpotlightId) ?? PROJECTS[0],
+    [act2SpotlightId]
+  );
+
+  const activeTetherCoords = useMemo(() => {
+    if (activeActId !== "act-02") return null;
+    const targetProj = hoveredProject ?? act2SpotlightProject;
+    return targetProj.coordinates;
+  }, [activeActId, hoveredProject, act2SpotlightProject]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -135,7 +160,7 @@ export const HomePage: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Zero-re-render 60 FPS Scroll Choreography Controller (only updates React state on discrete thresholds)
+  // Zero-re-render 60 FPS Scroll Choreography Controller
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
 
@@ -311,6 +336,80 @@ export const HomePage: React.FC = () => {
     }
   }, []);
 
+  // Orient globe smoothly to the spotlighted flagship city whenever entering Act 02
+  useEffect(() => {
+    if (activeActId === "act-02") {
+      flyToCoordinates(
+        act2SpotlightProject.coordinates.lat,
+        act2SpotlightProject.coordinates.lng,
+        false
+      );
+    } else if (tetherSvgRef.current) {
+      tetherSvgRef.current.style.opacity = "0";
+    }
+  }, [activeActId, act2SpotlightProject, flyToCoordinates]);
+
+  const handleTetherProject = useCallback((pt: LivingTetherProjection) => {
+    const svg = tetherSvgRef.current;
+    const cardEl = act2CardAnchorRef.current;
+    if (!svg || !cardEl || activeActIdRef.current !== "act-02" || !pt.visible) {
+      if (svg) svg.style.opacity = "0";
+      return;
+    }
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 900;
+    if (vw < 1024) {
+      svg.style.opacity = "0";
+      return;
+    }
+
+    const rect = cardEl.getBoundingClientRect();
+    if (rect.width < 40 || rect.bottom < 120 || rect.top > vh - 100) {
+      svg.style.opacity = "0";
+      return;
+    }
+
+    const cardCenterY = rect.top + rect.height * 0.5;
+    const distFromMid = Math.abs(cardCenterY - vh * 0.52) / (vh * 0.42);
+    const scrollAlpha = clamp01(1 - Math.max(0, distFromMid - 0.35) / 0.65);
+    const facingAlpha = clamp01((pt.facing - 0.05) / 0.28);
+    const alpha = scrollAlpha * facingAlpha;
+
+    if (alpha < 0.03 || pt.x <= rect.right + 28) {
+      svg.style.opacity = "0";
+      return;
+    }
+
+    const ax = rect.right - 2;
+    const ay = rect.top + Math.min(rect.height * 0.46, 210);
+    const spanX = pt.x - ax;
+    const arcLift = Math.min(62, Math.max(18, spanX * 0.12));
+    const cx1 = ax + spanX * 0.36;
+    const cy1 = ay - arcLift;
+    const cx2 = pt.x - spanX * 0.26;
+    const cy2 = pt.y - arcLift * 0.52;
+    const pathD = `M ${ax.toFixed(1)} ${ay.toFixed(1)} C ${cx1.toFixed(1)} ${cy1.toFixed(1)}, ${cx2.toFixed(1)} ${cy2.toFixed(1)}, ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`;
+
+    tetherGlowPathRef.current?.setAttribute("d", pathD);
+    tetherMainPathRef.current?.setAttribute("d", pathD);
+    tetherOriginDotRef.current?.setAttribute("cx", ax.toFixed(1));
+    tetherOriginDotRef.current?.setAttribute("cy", ay.toFixed(1));
+    tetherTargetDotRef.current?.setAttribute("cx", pt.x.toFixed(1));
+    tetherTargetDotRef.current?.setAttribute("cy", pt.y.toFixed(1));
+    tetherTargetRingRef.current?.setAttribute("cx", pt.x.toFixed(1));
+    tetherTargetRingRef.current?.setAttribute("cy", pt.y.toFixed(1));
+    svg.style.opacity = alpha.toFixed(3);
+  }, []);
+
+  const handleFocusAct2Project = useCallback(
+    (project: ProjectItem) => {
+      setAct2SpotlightId(project.id);
+      setUserHubId(project.regionHub);
+      flyToCoordinates(project.coordinates.lat, project.coordinates.lng, true);
+    },
+    [flyToCoordinates]
+  );
+
   const handleSelectProject = useCallback(
     (project: ProjectItem) => {
       setPinnedProject(project);
@@ -426,6 +525,11 @@ export const HomePage: React.FC = () => {
     setAboutOpen(true);
   }, []);
 
+  const handleOpenCommandPalette = useCallback(() => {
+    setCmdkMounted(true);
+    setCmdkOpen(true);
+  }, []);
+
   const handleTelemetryUpdate = useCallback(
     (lat: number, lng: number, fps: number, glLabel: string) => {
       if (!telemetryRef.current) return;
@@ -446,7 +550,52 @@ export const HomePage: React.FC = () => {
       {/* Top-Right Edge-Pinned Museum Sumi-e Maple Canopy & Scroll-Coupled Drifting Maple Leaves */}
       <SumiInkBranch />
 
-      {/* Persistent Gallery Header: sticky on mobile flow, fixed top-0 inset-x-0 on desktop so First Fold sits natively at stageTop = 0px */}
+      {/* Act 02 Golden Calligraphic Meridian Tether linking Flagship Handscroll Card to 3D Globe Node */}
+      <svg
+        ref={tetherSvgRef}
+        data-act2-tether
+        aria-hidden="true"
+        style={{ opacity: 0 }}
+        className="pointer-events-none fixed inset-0 z-[25] hidden h-full w-full transition-opacity duration-200 lg:block"
+      >
+        <path
+          ref={tetherGlowPathRef}
+          fill="none"
+          stroke="var(--atlas-gold-wash)"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+        />
+        <path
+          ref={tetherMainPathRef}
+          fill="none"
+          stroke="var(--atlas-gold)"
+          strokeWidth="1.25"
+          strokeDasharray="5 4"
+          strokeLinecap="round"
+          className="atlas-tether-flow"
+        />
+        <circle
+          ref={tetherOriginDotRef}
+          r="3.2"
+          fill="var(--atlas-surface-solid)"
+          stroke="var(--atlas-gold)"
+          strokeWidth="1.5"
+        />
+        <circle
+          ref={tetherTargetRingRef}
+          r="8.5"
+          fill="var(--atlas-gold-wash)"
+          stroke="var(--atlas-gold)"
+          strokeWidth="1"
+        />
+        <circle
+          ref={tetherTargetDotRef}
+          r="3"
+          fill="var(--atlas-cobalt)"
+        />
+      </svg>
+
+      {/* Persistent Gallery Header */}
       <div
         className={`sticky top-0 z-40 w-full transition-colors duration-300 lg:fixed lg:inset-x-0 lg:top-0 ${
           headerElevated ? "bg-[var(--atlas-bg)]/80 backdrop-blur-md" : ""
@@ -454,20 +603,18 @@ export const HomePage: React.FC = () => {
       >
         <TopNav
           paperTone={paperTone}
+          activeActId={activeActId}
           onTogglePaperTone={() =>
             setPaperTone((prev) => (prev === "rice" ? "ivory" : "rice"))
           }
           onResetAtlas={handleResetAtlas}
           onOpenCategory={handleOpenCategory}
           onOpenAbout={handleOpenAbout}
-          onOpenCommandPalette={() => {
-            setCmdkMounted(true);
-            setCmdkOpen(true);
-          }}
+          onOpenCommandPalette={handleOpenCommandPalette}
         />
       </div>
 
-      {/* Right-Edge Archival Vermilion Scroll Ruler (hidden & inert on First Fold so zero WeatherCard overlap) */}
+      {/* Right-Edge Archival Vermilion Scroll Ruler */}
       <AtlasScrollRuler
         activeActId={activeActId}
         visible={rulerVisible}
@@ -476,7 +623,7 @@ export const HomePage: React.FC = () => {
         sealBeadRef={rulerBeadRef}
       />
 
-      {/* ── STICKY MONUMENTAL WEBGL STAGE + ACT 01 FIRST-FOLD HUD (0..100vh exact match) ── */}
+      {/* ── STICKY MONUMENTAL WEBGL STAGE + ACT 01 FIRST-FOLD HUD ── */}
       <section
         id="atlas-act-01"
         data-living-stage
@@ -485,7 +632,6 @@ export const HomePage: React.FC = () => {
         aria-label="Living Particle Atlas Showcase"
         className="relative flex min-h-[calc(100vh-66px)] w-full flex-col justify-between lg:sticky lg:top-0 lg:z-10 lg:h-screen lg:min-h-screen lg:overflow-hidden"
       >
-        {/* Primary Stage: Full-Viewport 100vw×100vh Sculptural Sumi-e WebGL Earth Canvas + Edge-Pinned Panels */}
         <div className="relative flex w-full flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-6 lg:static lg:block lg:p-0">
           <div className="relative order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] lg:pointer-events-auto lg:absolute lg:inset-0 lg:order-none lg:h-full lg:w-full">
             <SumiEarthBackdrop phase={atlasPhase} progress={atlasProgress} />
@@ -502,6 +648,8 @@ export const HomePage: React.FC = () => {
                 showInkMist={showInkMist}
                 pulseNonce={pulseNonce}
                 stagePoseRef={stagePoseRef}
+                tetherTarget={activeTetherCoords}
+                onTetherProject={handleTetherProject}
                 onSelectHub={handleSelectHub}
                 onHoverHub={setHoveredHubId}
                 onTelemetryUpdate={handleTelemetryUpdate}
@@ -548,7 +696,7 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* First-Fold Hairline Scroll Invitation in open bottom-left rice-paper margin (zero Earth south-limb overlap) */}
+          {/* First-Fold Hairline Scroll Invitation */}
           <div aria-hidden={!hudInteractive} inert={!hudInteractive}>
             <FirstFoldScrollCue
               cueRef={scrollCueRef}
@@ -557,7 +705,7 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bottom Control Dock pinned cleanly at bottom of 100vh stage */}
+        {/* Bottom Control Dock */}
         <div
           ref={dockHudRef}
           data-first-fold-hud="dock"
@@ -586,11 +734,15 @@ export const HomePage: React.FC = () => {
       {/* ── ACTS 02–05: SCROLL-DRIVEN RICE-PAPER CHAPTER TRACK OVER STICKY GLOBE ── */}
       <AtlasStageChapters
         activeHubId={hoveredHubId ?? userHubId ?? "tokyo"}
+        act2SpotlightId={act2SpotlightId}
+        act2CardAnchorRef={act2CardAnchorRef}
+        onFocusAct2Project={handleFocusAct2Project}
         onSelectProject={handleSelectProject}
         onHoverProject={handleHoverProject}
         onSelectHub={handleSelectHub}
         onOpenCategory={handleOpenCategory}
         onOpenAbout={handleOpenAbout}
+        onOpenCommandPalette={handleOpenCommandPalette}
         onReturnToTop={() => {
           handleResetAtlas();
           scrollToTopAction(true);

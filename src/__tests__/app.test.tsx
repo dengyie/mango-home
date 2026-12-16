@@ -549,4 +549,45 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     });
     scrollToSpy.mockRestore();
   });
+
+  it("synchronizes TopNav active chapter highlight, Act 02 flagship handscroll, Act 03 hub routing strip, and Act 04/05 actions", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 900, configurable: true });
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+
+    render(<HomePage />);
+
+    // Golden meridian tether overlay stays pointer-events-none so globe drag is never obstructed
+    const tetherSvg = document.querySelector("[data-act2-tether]") as SVGSVGElement;
+    expect(tetherSvg).toBeTruthy();
+    expect(tetherSvg.getAttribute("class") || "").toContain("pointer-events-none");
+
+    // Act 02 flagship tabs switch spotlight system and artwork cleanly
+    expect(document.querySelector('[data-act2-spotlight="mango-api"]')).toBeTruthy();
+    const agentFleetTab = document.querySelector('[data-act2-anchor="agent-fleet"]') as HTMLElement;
+    expect(agentFleetTab).toBeTruthy();
+    fireEvent.click(agentFleetTab);
+    expect(document.querySelector('[data-act2-spotlight="agent-fleet"]')).toBeTruthy();
+
+    // Act 03 selecting Shanghai hub updates routed services strip to Shanghai projects
+    const shanghaiHubBtn = document.querySelector('[data-act3-hub="shanghai"]') as HTMLElement;
+    expect(shanghaiHubBtn).toBeTruthy();
+    fireEvent.click(shanghaiHubBtn);
+    expect(document.querySelector('[data-act3-hub-services="shanghai"]')).toBeTruthy();
+    expect(document.querySelector('[data-act3-service-pill="mango-api"]')).toBeTruthy();
+
+    // Scroll to Act 02 (progress = 900 / 3600 = 0.25) -> TopNav highlights PROJECTS & shows 02 · WORKS badge
+    act(() => {
+      Object.defineProperty(window, "scrollY", { value: 900, configurable: true });
+      window.dispatchEvent(new Event("scroll"));
+    });
+    expect(document.querySelector('[data-nav-item="projects"]')).toHaveAttribute("aria-current", "true");
+    expect(document.querySelector('[data-nav-act-badge="act-02"]')).toBeTruthy();
+
+    // Act 05 colophon Quick Index button opens Command Palette
+    fireEvent.click(document.querySelector("[data-colophon-cmdk]") as HTMLElement);
+    await waitFor(() => {
+      expect(document.querySelector("[data-command-palette]")).toBeTruthy();
+    });
+  });
 });

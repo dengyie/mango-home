@@ -36,6 +36,13 @@ export interface LivingFocusTarget {
   nonce: number;
 }
 
+export interface LivingTetherProjection {
+  x: number;
+  y: number;
+  facing: number;
+  visible: boolean;
+}
+
 export interface LivingAtlasSceneProps {
   projects: ProjectItem[];
   regionHubs: RegionHub[];
@@ -61,6 +68,8 @@ export interface LivingAtlasSceneProps {
   ) => void;
   stagePose?: AtlasStagePose;
   stagePoseRef?: React.RefObject<AtlasStagePose>;
+  tetherTarget?: { lat: number; lng: number } | null;
+  onTetherProject?: (point: LivingTetherProjection) => void;
   className?: string;
 }
 
@@ -756,6 +765,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   onLoadStateChange,
   stagePose,
   stagePoseRef,
+  tetherTarget = null,
+  onTetherProject,
   className = "",
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -793,6 +804,10 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   stagePoseValRef.current = stagePose;
   const stagePoseExternalRef = useRef(stagePoseRef);
   stagePoseExternalRef.current = stagePoseRef;
+  const tetherTargetRef = useRef(tetherTarget);
+  tetherTargetRef.current = tetherTarget;
+  const onTetherProjectRef = useRef(onTetherProject);
+  onTetherProjectRef.current = onTetherProject;
 
   // Frame heroically on East Asia / APAC curvature at load matching the reference showcase
   const initialRot = useMemo(() => computeTargetRotation(24, 118), []);
@@ -823,7 +838,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
   useEffect(() => {
     wakeLoopRef.current();
-  }, [autoRotate, showWeather, showConnections, showInkMist, activeHubId, stagePose]);
+  }, [autoRotate, showWeather, showConnections, showInkMist, activeHubId, stagePose, tetherTarget]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1645,6 +1660,26 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         el.style.opacity = String(effectiveFade.toFixed(2));
         el.style.pointerEvents = effectiveFade > 0.18 ? "auto" : "none";
         el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
+      }
+
+      if (onTetherProjectRef.current) {
+        const tCoords = tetherTargetRef.current;
+        if (!tCoords || !sceneRevealed) {
+          onTetherProjectRef.current({ x: 0, y: 0, facing: -1, visible: false });
+        } else {
+          const tVec = latLngToVector3(tCoords.lat, tCoords.lng, globeRadius * 1.022);
+          normTmp.copy(tVec).normalize().applyEuler(globeGroup.rotation);
+          const tFacing = normTmp.z;
+          projTmp.copy(tVec).applyMatrix4(globeGroup.matrixWorld).project(camera);
+          const tx = ((projTmp.x + 1) * 0.5) * viewWidth;
+          const ty = ((-projTmp.y + 1) * 0.5) * viewHeight;
+          onTetherProjectRef.current({
+            x: tx,
+            y: ty,
+            facing: tFacing,
+            visible: tFacing > 0.05 && tx > 0 && tx < viewWidth && ty > 0 && ty < viewHeight,
+          });
+        }
       }
 
       const poseSettling =
