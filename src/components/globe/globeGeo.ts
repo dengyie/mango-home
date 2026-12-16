@@ -489,9 +489,9 @@ export function buildInkLandParticles(
     let rgb: number[];
     let sz: number;
 
-    if (Math.abs(lat) < 56 && speck < (isCoast ? 0.14 : 0.12)) {
+    if (isCoast && Math.abs(lat) < 48 && speck < 0.04) {
       rgb = ivoryPinpoint;
-      sz = 1.35 + rng() * 1.45;
+      sz = 1.05 + rng() * 0.85;
     } else if (wash < 0.32) {
       rgb = paleTea;
       sz = 0.85 + rng() * 0.85;
@@ -722,13 +722,13 @@ export function buildWeatherParticles(
     const v = rng();
     const theta = u * Math.PI * 2;
     const phi = Math.acos(2 * v - 1);
-    const shell = radius * (1.04 + rng() * 0.16);
+    const shell = radius * (1.005 + rng() * 0.045);
 
     positions[i * 3] = shell * Math.sin(phi) * Math.cos(theta);
     positions[i * 3 + 1] = shell * Math.cos(phi);
     positions[i * 3 + 2] = shell * Math.sin(phi) * Math.sin(theta);
 
-    const gray = 0.14 + rng() * 0.34;
+    const gray = 0.56 + rng() * 0.22;
     colors[i * 3] = gray;
     colors[i * 3 + 1] = gray;
     colors[i * 3 + 2] = gray;
