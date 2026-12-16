@@ -13,6 +13,7 @@ import { UiIcon } from "../awesome-ui/UiIcon";
 
 export interface AllProjectsDrawerProps {
   open: boolean;
+  initialCategory?: "All" | ProjectCategory;
   onClose: () => void;
   onLocateProject: (project: ProjectItem) => void;
   onSelectProject: (project: ProjectItem) => void;
@@ -20,16 +21,27 @@ export interface AllProjectsDrawerProps {
 
 export const AllProjectsDrawer: React.FC<AllProjectsDrawerProps> = ({
   open,
+  initialCategory = "All",
   onClose,
   onLocateProject,
   onSelectProject,
 }) => {
   const reducedMotion = useReducedMotion();
-  const [category, setCategory] = useState<"All" | ProjectCategory>("All");
+  const [category, setCategory] = useState<"All" | ProjectCategory>(initialCategory);
+  const [prevOpen, setPrevOpen] = useState(open);
+  const [prevInitialCategory, setPrevInitialCategory] = useState(initialCategory);
   const [regionGroup, setRegionGroup] = useState<"All Regions" | RegionGroup>(
     "All Regions"
   );
   const [query, setQuery] = useState("");
+
+  if ((open && !prevOpen) || (open && initialCategory !== prevInitialCategory)) {
+    setCategory(initialCategory);
+    setPrevInitialCategory(initialCategory);
+  }
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+  }
 
   useEffect(() => {
     if (!open) return;

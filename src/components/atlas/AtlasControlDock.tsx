@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useCallback } from "react";
+import { SegmentedControl, type SegmentOption } from "../awesome-ui/SegmentedControl";
 import { UiIcon } from "../awesome-ui/UiIcon";
 
 export interface AtlasControlDockProps {
@@ -28,50 +29,75 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
   onResetAtlas,
   telemetryRef,
 }) => {
+  const rotationOptions: SegmentOption[] = [
+    {
+      value: "auto",
+      label: "自动旋转",
+      buttonProps: {
+        "data-toggle-autorotate": "auto",
+        "aria-pressed": autoRotate ? "true" : "false",
+      },
+    },
+    {
+      value: "manual",
+      label: "手动拖拽",
+      buttonProps: {
+        "data-toggle-autorotate": "manual",
+        "aria-pressed": !autoRotate ? "true" : "false",
+      },
+    },
+  ];
+
+  const handleToggleFullscreen = useCallback(() => {
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.();
+      } else {
+        void document.documentElement.requestFullscreen?.();
+      }
+    } catch {
+      // Ignore fullscreen denial in headless or restricted iframes
+    }
+  }, []);
+
   return (
     <div className="relative z-30 mx-auto flex w-full max-w-[1520px] shrink-0 flex-wrap items-center justify-between gap-3 px-4 pb-3 pt-1 sm:px-8 lg:px-10">
       {/* Live Imperial Coordinates & FPS Readout */}
       <div className="font-atlas-mono hidden items-center gap-2 text-[10px] tracking-wider text-[var(--atlas-ink-3)] xl:flex">
+        <svg
+          viewBox="0 0 18 18"
+          aria-hidden="true"
+          className="h-3.5 w-3.5 text-[var(--atlas-ink-3)]"
+        >
+          <circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M9 1.5 V4.5 M9 13.5 V16.5 M1.5 9 H4.5 M13.5 9 H16.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <circle cx="9" cy="9" r="1.4" fill="currentColor" />
+        </svg>
         <span ref={telemetryRef}>
-          LAT: 23.0000° N  LNG: 108.0000° E  //  60 FPS  WEBGL
+          LAT: 24.0000° N  LNG: 118.0000° E  //  60 FPS  WEBGL2
         </span>
       </div>
 
       {/* Center Frosted Particle Layer Controls + Primary CTA */}
       <div className="atlas-card mx-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-full px-2.5 py-1.5 sm:gap-2">
-        {/* Rotation Mode Segmented Toggle */}
-        <div
-          role="group"
-          aria-label="地球旋转控制"
-          className="flex items-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-bg)] p-0.5 text-[11px]"
+        {/* Miniature Orbiting Sumi Planet Emblem */}
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className="atlas-orbit-spin hidden h-5 w-5 shrink-0 text-[var(--atlas-ink-2)] sm:block"
         >
-          <button
-            type="button"
-            data-toggle-autorotate="auto"
-            aria-pressed={autoRotate}
-            onClick={() => onSetAutoRotate(true)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              autoRotate
-                ? "bg-[var(--atlas-surface-solid)] text-[var(--atlas-ink)] shadow-2xs"
-                : "text-[var(--atlas-ink-3)] hover:text-[var(--atlas-ink)]"
-            }`}
-          >
-            自动旋转
-          </button>
-          <button
-            type="button"
-            data-toggle-autorotate="manual"
-            aria-pressed={!autoRotate}
-            onClick={() => onSetAutoRotate(false)}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
-              !autoRotate
-                ? "bg-[var(--atlas-surface-solid)] text-[var(--atlas-ink)] shadow-2xs"
-                : "text-[var(--atlas-ink-3)] hover:text-[var(--atlas-ink)]"
-            }`}
-          >
-            手动拖拽
-          </button>
-        </div>
+          <circle cx="12" cy="12" r="5.2" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="1.2" />
+          <ellipse cx="12" cy="12" rx="9.5" ry="3.4" transform="rotate(-24 12 12)" fill="none" stroke="currentColor" strokeWidth="1.05" opacity="0.72" />
+        </svg>
+
+        {/* AwesomeUI SegmentedControl (#265) for Rotation Mode */}
+        <SegmentedControl
+          size="sm"
+          ariaLabel="地球旋转控制"
+          options={rotationOptions}
+          value={autoRotate ? "auto" : "manual"}
+          onChange={(val) => onSetAutoRotate(val === "auto")}
+        />
 
         {/* Particle Layer Switches */}
         <button
@@ -179,6 +205,14 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
             className="transition-colors hover:text-[var(--atlas-ink)]"
           >
             <UiIcon name="refresh" size={13} />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            aria-label="Toggle stage fullscreen"
+            className="transition-colors hover:text-[var(--atlas-ink)]"
+          >
+            <UiIcon name="monitor" size={13} />
           </button>
         </div>
         <span className="font-atlas-mono text-[10px] tracking-wider text-[var(--atlas-ink-3)]">

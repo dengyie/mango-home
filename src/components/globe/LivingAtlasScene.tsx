@@ -1,3 +1,4 @@
+// 已查 awesome-ui v3.19.0 registry 无对应组件（3D 水墨粒子地球专属组件），周边控件复用 UiIcon (#0) 与 SegmentedControl (#265)。
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
@@ -8,17 +9,17 @@ import {
 } from "../../data/projects";
 import {
   buildArcData,
+  buildArcPulseData,
+  buildCalligraphyCurveLines,
   buildInkCalligraphySplashes,
   buildInkCloudMistParticles,
   buildInkLandParticles,
-  buildSumiWashParticles,
   buildWeatherParticles,
   computeTargetRotation,
   getParticleBudget,
   latLngToVector3,
   shortestAngleDelta,
 } from "./globeGeo";
-import { buildGoldenSpiritParticles } from "./goldenSpirit";
 
 export interface LivingFocusTarget {
   lat: number;
@@ -39,13 +40,18 @@ export interface LivingAtlasSceneProps {
   pulseNonce: number;
   onSelectHub: (hub: RegionHub) => void;
   onHoverHub: (hubId: RegionHubId | null) => void;
-  onTelemetryUpdate?: (lat: number, lng: number, fps: number) => void;
+  onTelemetryUpdate?: (
+    lat: number,
+    lng: number,
+    fps: number,
+    glLabel: string
+  ) => void;
   className?: string;
 }
 
 const HUB_PIN_RGB: Record<RegionHub["pinColor"], [number, number, number]> = {
-  vermilion: [0.788, 0.231, 0.169],
-  cobalt: [0.145, 0.329, 0.78],
+  vermilion: [0.878, 0.227, 0.176], // #E03A2D
+  cobalt: [0.169, 0.384, 0.918], // #2B62EA
 };
 
 const WEATHER_MODE_ID: Record<RegionHub["weatherKind"], number> = {
@@ -55,63 +61,204 @@ const WEATHER_MODE_ID: Record<RegionHub["weatherKind"], number> = {
   breeze: 3,
 };
 
-const INNER_SPHERE_VERTEX = /* glsl */ `
+const GLSL_NOISE_3D = /* glsl */ `
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float noise3(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+    float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+    float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+    float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+    float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+    float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+    float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+    float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+    return mix(
+      mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+      f.z
+    );
+  }
+
+  float fbm3(vec3 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 3; i++) {
+      v += noise3(p) * a;
+      p = p * 2.07 + vec3(13.1, 7.7, 5.3);
+      a *= 0.48;
+    }
+    return v;
+  }
+`;
+
+// Layer 1: Sculptural Sumi-e Watercolor Earth Mesh (textured NASA masks + FBM ink granulation + city lights)
+const EARTH_SURFACE_VERTEX = /* glsl */ `
+  varying vec2 vUv;
   varying vec3 vViewNormal;
+  varying vec3 vLocalPos;
+
+  void main() {
+    vUv = uv;
+    vLocalPos = normalize(position);
+    vViewNormal = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const EARTH_SURFACE_FRAGMENT = /* glsl */ `
+  precision highp float;
+
+  uniform sampler2D uLandTex;
+  uniform sampler2D uTopoTex;
+  uniform sampler2D uNightTex;
+  uniform float uTime;
+  uniform float uTexReady;
+  uniform float uMotion;
+
+  varying vec2 vUv;
+  varying vec3 vViewNormal;
+  varying vec3 vLocalPos;
+
+  ${GLSL_NOISE_3D}
+
+  void main() {
+    float landSample = texture2D(uLandTex, vUv).r;
+    float topoSample = texture2D(uTopoTex, vUv).r;
+    vec3 nightSample = texture2D(uNightTex, vUv).rgb;
+
+    float drift = uMotion > 0.5 ? sin(uTime * 0.14) * 0.04 : 0.0;
+    float washFbm = fbm3(vLocalPos * 5.2 + vec3(drift));
+    float fineFbm = fbm3(vLocalPos * 14.5 + vec3(2.1, -1.4, 0.8));
+
+    // Organic sumi-e continent edge modulation
+    float landMask = smoothstep(0.26, 0.72, landSample + (washFbm - 0.5) * 0.16) * uTexReady;
+
+    // Directional museum gallery key light from top-left-front
+    vec3 viewDir = normalize(vViewNormal);
+    vec3 keyLight = normalize(vec3(-0.52, 0.48, 0.71));
+    float ndotl = clamp(dot(viewDir, keyLight) * 0.5 + 0.5, 0.0, 1.0);
+    float ndotv = clamp(viewDir.z, 0.0, 1.0);
+    float fresnel = pow(1.0 - ndotv, 2.35);
+
+    // Porcelain rice-paper oceans with gentle atmospheric shading
+    vec3 oceanLight = vec3(0.953, 0.945, 0.922); // #F3F1EB
+    vec3 oceanShadow = vec3(0.815, 0.800, 0.768);
+    vec3 oceanCol = mix(oceanShadow, oceanLight, smoothstep(0.18, 0.92, ndotl));
+    oceanCol = mix(oceanCol, vec3(0.76, 0.745, 0.715), (washFbm - 0.35) * 0.12);
+
+    // Painterly Sumi-e ink continents: rich charcoal coasts & mountain ridges, misty wash interior
+    float coastEdge = smoothstep(0.18, 0.52, landSample) * (1.0 - smoothstep(0.62, 0.96, landSample));
+    float ridge = clamp(topoSample * 1.25 + fineFbm * 0.34, 0.0, 1.0);
+    vec3 deepSumi = vec3(0.055, 0.059, 0.068); // #0E0F11
+    vec3 mediumInk = vec3(0.205, 0.215, 0.235); // #34373C
+    vec3 diluteWash = vec3(0.45, 0.46, 0.48); // #73757A
+
+    vec3 landCol = mix(diluteWash, mediumInk, smoothstep(0.18, 0.66, washFbm * 0.68 + ridge * 0.48));
+    landCol = mix(landCol, deepSumi, clamp(coastEdge * 0.84 + topoSample * 0.64 + (1.0 - ndotl) * 0.28, 0.0, 0.96));
+
+    vec3 surfaceCol = mix(oceanCol, landCol, landMask);
+
+    // Atmospheric rice-paper limb mist + soft silhouette edge blend
+    vec3 rimCol = mix(vec3(0.93, 0.918, 0.892), vec3(0.68, 0.665, 0.64), landMask * 0.32);
+    surfaceCol = mix(surfaceCol, rimCol, fresnel * 0.52);
+
+    // City lights in NASA earth-night.jpg carry warm red luminance while dark moonlit terrain stays deep blue (R <= 0.06)
+    float cityRaw = nightSample.r * 0.72 + nightSample.g * 0.28;
+    float city = smoothstep(0.115, 0.36, cityRaw) * (0.2 + 0.8 * landMask) * uTexReady * (1.0 - fresnel * 0.42);
+    float twinkle = uMotion > 0.5 ? (0.88 + 0.12 * sin(uTime * 1.6 + vUv.x * 95.0 + vUv.y * 48.0)) : 1.0;
+    vec3 cityGold = mix(vec3(0.92, 0.69, 0.32), vec3(1.0, 0.95, 0.82), city);
+    surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.92 * twinkle, 0.0, 0.94));
+    surfaceCol += cityGold * pow(city, 1.35) * 0.48 * twinkle;
+
+    float limbAlpha = mix(0.22, 0.97, smoothstep(0.0, 0.14, ndotv));
+    // Fade gracefully when texture loads vs instant porcelain ink fallback
+    float preReadyAlpha = mix(0.45, limbAlpha, uTexReady);
+    gl_FragColor = vec4(surfaceCol, preReadyAlpha);
+  }
+`;
+
+// Layer 2: Independent Swirling Cloud & Cyclone Mist Layer
+const CLOUD_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vViewNormal;
+  varying vec3 vLocalPos;
+
+  void main() {
+    vUv = uv;
+    vLocalPos = normalize(position);
+    vViewNormal = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const CLOUD_FRAGMENT_SHADER = /* glsl */ `
+  precision highp float;
+
+  uniform sampler2D uCloudTex;
+  uniform float uTime;
+  uniform float uTexReady;
+  uniform float uMotion;
+
+  varying vec2 vUv;
+  varying vec3 vViewNormal;
+  varying vec3 vLocalPos;
+
+  ${GLSL_NOISE_3D}
+
+  void main() {
+    float drift = uMotion > 0.5 ? uTime * 0.0042 : 0.0;
+    vec2 uvPrimary = vec2(fract(vUv.x + drift), vUv.y);
+    vec2 uvDetail = vec2(fract(vUv.x * 1.0 + drift * 1.45 + 0.03 * sin(vUv.y * 8.0 + drift * 8.0)), vUv.y);
+
+    float c1 = texture2D(uCloudTex, uvPrimary).r;
+    float c2 = texture2D(uCloudTex, uvDetail).r;
+    float swirl = fbm3(vLocalPos * 6.5 + vec3(drift * 6.0));
+    float cloudDensity = smoothstep(0.24, 0.84, c1 * 0.65 + c2 * 0.35 + (swirl - 0.5) * 0.22) * uTexReady;
+
+    float ndotv = clamp(vViewNormal.z, 0.0, 1.0);
+    float limbFade = smoothstep(-0.04, 0.34, ndotv);
+
+    // Painterly ink-cloud gradient: soft charcoal vapor undersides blending into luminous rice-paper crests
+    vec3 mistUnder = vec3(0.32, 0.33, 0.35);
+    vec3 mistCrest = vec3(0.976, 0.968, 0.949);
+    vec3 col = mix(mistUnder, mistCrest, smoothstep(0.25, 0.85, c1));
+
+    float alpha = cloudDensity * 0.54 * limbFade;
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+// Layer 3: Sculptural BackSide Atmospheric Porcelain-Ink Rim Aura
+const AURA_VERTEX_SHADER = /* glsl */ `
+  varying vec3 vViewNormal;
+
   void main() {
     vViewNormal = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
-const INNER_SPHERE_FRAGMENT = /* glsl */ `
+const AURA_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vViewNormal;
+
   void main() {
-    float ndotv = clamp(vViewNormal.z, 0.0, 1.0);
-    float rim = pow(1.0 - ndotv, 2.6);
-    // Warm rice-paper interior transitioning to delicate sumi rim limb shadow
-    vec3 col = mix(vec3(0.96, 0.953, 0.937), vec3(0.18, 0.175, 0.165), rim * 0.65);
-    float alpha = mix(0.24, 0.42, rim);
-    gl_FragColor = vec4(col, alpha);
+    float rim = clamp(1.0 + vViewNormal.z, 0.0, 1.0);
+    float aura = smoothstep(0.28, 0.72, rim) * (1.0 - smoothstep(0.78, 1.0, rim)) * 0.28;
+    vec3 col = mix(vec3(0.78, 0.76, 0.72), vec3(0.35, 0.34, 0.32), smoothstep(0.45, 0.88, rim) * 0.35);
+    gl_FragColor = vec4(col, aura);
   }
 `;
 
-const WASH_VERTEX_SHADER = /* glsl */ `
-  attribute float aSize;
-  attribute float aPhase;
-  uniform float uPixelRatio;
-  uniform float uScalePx;
-  uniform float uTime;
-  uniform float uMotion;
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    vColor = color;
-    vec3 pos = position;
-    if (uMotion > 0.5) {
-      pos += normalize(position) * sin(uTime * 0.55 + aPhase) * 0.003;
-    }
-    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    vec3 viewNormal = normalize(normalMatrix * normalize(pos));
-    float front = smoothstep(-0.28, 0.48, viewNormal.z);
-    vAlpha = mix(0.035, 0.22, front);
-    gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx;
-  }
-`;
-
-const WASH_FRAGMENT_SHADER = /* glsl */ `
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    float dist = length(gl_PointCoord - vec2(0.5));
-    if (dist > 0.5) discard;
-    float blot = pow(1.0 - dist * 2.0, 2.2);
-    gl_FragColor = vec4(vColor, blot * vAlpha);
-  }
-`;
-
+// Layer 4: Crisp Coastline & Ink-Dust Stipple Shell
 const LAND_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -125,14 +272,15 @@ const LAND_VERTEX_SHADER = /* glsl */ `
   void main() {
     vColor = color;
     vec3 displaced = position;
+    vec3 dir = length(position) > 0.0 ? normalize(position) : vec3(0.0, 1.0, 0.0);
     if (uMotion > 0.5) {
-      displaced += normalize(position) * sin(uTime * 0.75 + aPhase) * 0.004;
+      displaced += dir * sin(uTime * 0.7 + aPhase) * 0.0025;
     }
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
-    vec3 viewNormal = normalize(normalMatrix * normalize(position));
-    vDepthAlpha = mix(0.11, 0.96, smoothstep(-0.30, 0.42, viewNormal.z));
+    vec3 viewNormal = normalize(normalMatrix * dir);
+    vDepthAlpha = mix(0.05, 0.82, smoothstep(-0.22, 0.45, viewNormal.z));
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * mix(0.84, 1.12, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0));
+    gl_PointSize = aSize * uPixelRatio * uScalePx * mix(0.84, 1.08, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0));
   }
 `;
 
@@ -148,6 +296,7 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+// Swirling Atmospheric Mist Particles
 const MIST_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -167,37 +316,13 @@ const MIST_VERTEX_SHADER = /* glsl */ `
       float s = sin(swirl);
       float c = cos(swirl);
       pos.xz = mat2(c, -s, s, c) * pos.xz;
-      pos.y += sin(uTime * aSpeed * 0.5 + aPhase) * 0.025;
+      pos.y += sin(uTime * aSpeed * 0.5 + aPhase) * 0.02;
     }
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    vec3 viewNormal = normalize(normalMatrix * normalize(pos));
-    float front = smoothstep(-0.22, 0.58, viewNormal.z);
-    vAlpha = mix(0.025, 0.16, front);
-    gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx;
-  }
-`;
-
-const SPLASH_VERTEX_SHADER = /* glsl */ `
-  attribute float aSize;
-  attribute float aPhase;
-  attribute float aSpeed;
-  uniform float uPixelRatio;
-  uniform float uScalePx;
-  uniform float uTime;
-  uniform float uMotion;
-  varying vec3 vColor;
-  varying float vAlpha;
-
-  void main() {
-    vColor = color;
-    vec3 pos = position;
-    if (uMotion > 0.5) {
-      pos.x += sin(uTime * aSpeed + aPhase) * 0.018;
-      pos.y += cos(uTime * aSpeed * 0.8 + aPhase) * 0.018;
-    }
-    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    vAlpha = aSize > 6.5 ? 0.22 : 0.84;
+    vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
+    vec3 viewNormal = normalize(normalMatrix * dir);
+    float front = smoothstep(-0.18, 0.55, viewNormal.z);
+    vAlpha = mix(0.02, 0.12, front);
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx;
   }
@@ -215,6 +340,36 @@ const MIST_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+// Layer 5: Flowing Calligraphic Ink Ribbons (particles flow organically along orbit tangents)
+const SPLASH_VERTEX_SHADER = /* glsl */ `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute vec3 aTangent;
+  uniform float uPixelRatio;
+  uniform float uScalePx;
+  uniform float uTime;
+  uniform float uMotion;
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    vColor = color;
+    vec3 pos = position;
+    if (uMotion > 0.5) {
+      float driftWave = sin(uTime * aSpeed + aPhase);
+      pos += aTangent * (driftWave * 0.032);
+      pos += normalize(pos) * (cos(uTime * aSpeed * 0.7 + aPhase) * 0.012);
+    }
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    float twinkle = uMotion > 0.5 ? (0.82 + 0.18 * sin(uTime * 1.4 + aPhase)) : 1.0;
+    vAlpha = (aSize > 4.6 ? 0.20 : 0.76) * twinkle;
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = aSize * uPixelRatio * uScalePx;
+  }
+`;
+
+// Dynamic Climate Weather Particles Layer
 const WEATHER_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -233,8 +388,8 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     if (uMotion > 0.5) {
       float t = uTime * aSpeed;
       if (abs(uWeatherMode - 2.0) < 0.2) {
-        pos.y = mod(pos.y + 1.4 - t * 0.28 + aPhase, 2.8) - 1.4;
-        pos.x += sin(t * 0.8 + aPhase) * 0.04;
+        pos.y = mod(pos.y + 1.3 - t * 0.24 + aPhase, 2.6) - 1.3;
+        pos.x += sin(t * 0.8 + aPhase) * 0.03;
       } else if (abs(uWeatherMode - 3.0) < 0.2) {
         float a = t * 0.35;
         float s = sin(a);
@@ -245,58 +400,99 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
         float s = sin(a);
         float c = cos(a);
         pos.xz = mat2(c, -s, s, c) * pos.xz;
-        pos.y += cos(t * 0.4 + aPhase) * 0.035;
+        pos.y += cos(t * 0.4 + aPhase) * 0.025;
       }
     }
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    vec3 viewNormal = normalize(normalMatrix * normalize(pos));
+    vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
+    vec3 viewNormal = normalize(normalMatrix * dir);
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
-    vDepthAlpha = mix(0.08, 0.52, smoothstep(-0.35, 0.65, viewNormal.z)) * flicker;
+    vDepthAlpha = mix(0.05, 0.44, smoothstep(-0.30, 0.62, viewNormal.z)) * flicker;
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx;
   }
 `;
 
-const SPIRIT_VERTEX_SHADER = /* glsl */ `
+// Layer 6a: Geodesic Arc Traveling Pulses
+const PULSE_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
-  attribute float aPhase;
-  attribute float aSpeed;
   uniform float uPixelRatio;
   uniform float uScalePx;
-  uniform float uTime;
-  uniform float uMotion;
-  uniform float uPulse;
   varying vec3 vColor;
-  varying float vAlpha;
+  varying float vDepthAlpha;
 
   void main() {
     vColor = color;
-    vec3 pos = position;
-    if (uMotion > 0.5) {
-      // Autonomous golden particle ribbon drift (Phase 2 morph target ready)
-      float flow = uTime * aSpeed + aPhase;
-      pos.x += sin(flow * 0.85) * 0.08 + uPulse * -0.09 * sin(aPhase);
-      pos.y += cos(flow * 1.1) * 0.09 + uPulse * 0.08 * cos(aPhase);
-      pos.z += sin(flow * 0.65 + 1.2) * 0.07;
-    }
-    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
-    vAlpha = (0.58 + 0.38 * sin(uTime * 1.7 + aPhase)) + uPulse * 0.16;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vec3 dir = length(position) > 0.0 ? normalize(position) : vec3(0.0, 1.0, 0.0);
+    vec3 viewNormal = normalize(normalMatrix * dir);
+    vDepthAlpha = mix(0.08, 0.94, smoothstep(-0.18, 0.38, viewNormal.z));
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.0 + uPulse * 0.25);
+    gl_PointSize = aSize * uPixelRatio * uScalePx;
   }
 `;
 
-const SPIRIT_FRAGMENT_SHADER = /* glsl */ `
+const PULSE_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vColor;
-  varying float vAlpha;
+  varying float vDepthAlpha;
 
   void main() {
     float dist = length(gl_PointCoord - vec2(0.5));
     if (dist > 0.5) discard;
-    float glow = smoothstep(0.5, 0.06, dist);
-    gl_FragColor = vec4(vColor, glow * clamp(vAlpha, 0.0, 1.0));
+    float glow = exp(-dist * 5.2);
+    gl_FragColor = vec4(vColor, glow * vDepthAlpha);
   }
 `;
+
+// Layer 6b: Multi-Ring Radial Bloom Hub Beacon Shader
+const BEACON_VERTEX_SHADER = /* glsl */ `
+  attribute float aSize;
+  attribute float aActive;
+  uniform float uPixelRatio;
+  uniform float uScalePx;
+  uniform float uTime;
+  uniform float uMotion;
+  varying vec3 vColor;
+  varying float vDepthAlpha;
+  varying float vActive;
+
+  void main() {
+    vColor = color;
+    vActive = aActive;
+    vec3 dir = length(position) > 0.0 ? normalize(position) : vec3(0.0, 1.0, 0.0);
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vec3 viewNormal = normalize(normalMatrix * dir);
+    vDepthAlpha = mix(0.06, 1.0, smoothstep(-0.15, 0.28, viewNormal.z));
+    float breathe = (uMotion > 0.5 && aActive > 0.5) ? (1.0 + sin(uTime * 3.2) * 0.09) : 1.0;
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = aSize * breathe * uPixelRatio * uScalePx;
+  }
+`;
+
+const BEACON_FRAGMENT_SHADER = /* glsl */ `
+  varying vec3 vColor;
+  varying float vDepthAlpha;
+  varying float vActive;
+
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+
+    float halo = exp(-d * 3.1) * (0.48 + 0.34 * vActive);
+    float ring = smoothstep(0.22, 0.36, d) * (1.0 - smoothstep(0.46, 0.62, d));
+    float core = 1.0 - smoothstep(0.11, 0.25, d);
+
+    vec3 col = mix(vColor, vec3(1.0, 0.99, 0.97), clamp(core * 0.94, 0.0, 1.0));
+    float alpha = clamp(halo + ring * 0.95 + core, 0.0, 1.0) * vDepthAlpha;
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
+function createNeutralTexture(r: number, g: number, b: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   projects,
@@ -343,13 +539,15 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   const onTelemetryRef = useRef(onTelemetryUpdate);
   onTelemetryRef.current = onTelemetryUpdate;
 
-  const initialRot = useMemo(() => computeTargetRotation(23, 108), []);
+  // Frame heroically on East Asia / APAC curvature at load matching the reference showcase
+  const initialRot = useMemo(() => computeTargetRotation(24, 118), []);
   const rotRef = useRef({ x: initialRot.rotX, y: initialRot.rotY });
   const targetRotRef = useRef<{ x: number; y: number } | null>(null);
   const velRef = useRef({ x: 0, y: 0 });
   const draggingRef = useRef(false);
   const hoverPauseRef = useRef(false);
-  const spiritPulseRef = useRef(0);
+  const cursorParallaxRef = useRef({ x: 0, y: 0 });
+  const pulseBoostRef = useRef(0);
   const wakeLoopRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
@@ -362,7 +560,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
   useEffect(() => {
     if (pulseNonce > 0) {
-      spiritPulseRef.current = 1.0;
+      pulseBoostRef.current = 1.0;
       wakeLoopRef.current();
     }
   }, [pulseNonce]);
@@ -411,12 +609,13 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
     setFallbackMode(false);
     const glRenderer = renderer;
+    const glLabel = glRenderer.capabilities.isWebGL2 ? "WEBGL2" : "WEBGL";
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     glRenderer.setPixelRatio(dpr);
     glRenderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1.6, 0.1, 25);
+    const camera = new THREE.PerspectiveCamera(33, 1.6, 0.1, 25);
     camera.position.set(0, 0, 5.0);
 
     const globeGroup = new THREE.Group();
@@ -425,8 +624,9 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     globeGroup.rotation.y = rotRef.current.y;
     scene.add(globeGroup);
 
-    const globeRadius = 1.12;
+    const globeRadius = 1.18;
     const budget = getParticleBudget(reducedMotion);
+    const maxAniso = Math.min(4, glRenderer.capabilities.getMaxAnisotropy());
 
     const sharedUniforms = {
       uPixelRatio: { value: dpr },
@@ -435,37 +635,121 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       uMotion: { value: reducedMotion ? 0 : 1 },
     };
 
-    // 1. Volumetric Rice-Paper + Subtle Limb Shadow Inner Sphere
-    const innerGeo = new THREE.SphereGeometry(globeRadius * 0.985, 48, 36);
-    const innerMat = new THREE.ShaderMaterial({
-      vertexShader: INNER_SPHERE_VERTEX,
-      fragmentShader: INNER_SPHERE_FRAGMENT,
+    // Placeholders prevent empty frame before self-hosted GitHub/NASA maps resolve
+    const placeholderLand = createNeutralTexture(0, 0, 0);
+    const placeholderTopo = createNeutralTexture(76, 76, 76);
+    const placeholderNight = createNeutralTexture(0, 0, 0);
+    const placeholderCloud = createNeutralTexture(0, 0, 0);
+
+    const earthUniforms = {
+      ...sharedUniforms,
+      uLandTex: { value: placeholderLand as THREE.Texture },
+      uTopoTex: { value: placeholderTopo as THREE.Texture },
+      uNightTex: { value: placeholderNight as THREE.Texture },
+      uTexReady: { value: 0.0 },
+    };
+
+    const cloudUniforms = {
+      ...sharedUniforms,
+      uCloudTex: { value: placeholderCloud as THREE.Texture },
+      uTexReady: { value: 0.0 },
+    };
+
+    let texFadeActive = false;
+    let texReadyProgress = 0.0;
+    const loadedTextures: THREE.Texture[] = [];
+    let settledCount = 0;
+    let disposed = false;
+
+    const texLoader = new THREE.TextureLoader();
+    const loadMap = (
+      url: string,
+      isColor: boolean,
+      onApply: (tex: THREE.Texture) => void
+    ) => {
+      texLoader.load(
+        url,
+        (tex) => {
+          if (disposed) {
+            tex.dispose();
+            return;
+          }
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.anisotropy = maxAniso;
+          tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          tex.needsUpdate = true;
+          loadedTextures.push(tex);
+          onApply(tex);
+          settledCount += 1;
+          if (settledCount >= 4) {
+            texFadeActive = true;
+            wakeLoopRef.current();
+          }
+        },
+        undefined,
+        () => {
+          settledCount += 1;
+          if (settledCount >= 4) {
+            texFadeActive = true;
+            wakeLoopRef.current();
+          }
+        }
+      );
+    };
+
+    loadMap("/textures/earth-land-mask.png", false, (tex) => {
+      earthUniforms.uLandTex.value = tex;
+    });
+    loadMap("/textures/earth-topo.jpg", false, (tex) => {
+      earthUniforms.uTopoTex.value = tex;
+    });
+    loadMap("/textures/earth-night.jpg", false, (tex) => {
+      earthUniforms.uNightTex.value = tex;
+    });
+    loadMap("/textures/earth-clouds.jpg", false, (tex) => {
+      cloudUniforms.uCloudTex.value = tex;
+    });
+
+    // 1. Layer 1: Sculptural Sumi-e Watercolor Earth Sphere (rotation.y = -PI/2 aligns SphereGeometry UV with latLngToVector3)
+    const earthGeo = new THREE.SphereGeometry(globeRadius, 96, 64);
+    const earthMat = new THREE.ShaderMaterial({
+      vertexShader: EARTH_SURFACE_VERTEX,
+      fragmentShader: EARTH_SURFACE_FRAGMENT,
+      uniforms: earthUniforms,
+      transparent: true,
+      depthWrite: true,
+    });
+    const earthMesh = new THREE.Mesh(earthGeo, earthMat);
+    earthMesh.rotation.y = -Math.PI / 2;
+    globeGroup.add(earthMesh);
+
+    // 2. Layer 2: Swirling Sumi-e Cloud & Cyclone Vortex Shell
+    const cloudGeo = new THREE.SphereGeometry(globeRadius * 1.018, 72, 48);
+    const cloudMat = new THREE.ShaderMaterial({
+      vertexShader: CLOUD_VERTEX_SHADER,
+      fragmentShader: CLOUD_FRAGMENT_SHADER,
+      uniforms: cloudUniforms,
       transparent: true,
       depthWrite: false,
     });
-    const innerMesh = new THREE.Mesh(innerGeo, innerMat);
-    globeGroup.add(innerMesh);
+    const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+    cloudMesh.rotation.y = -Math.PI / 2;
+    globeGroup.add(cloudMesh);
 
-    // 2. Pass 1: Velvety Painterly Sumi-e Ink Blot Continents
-    const washData = buildSumiWashParticles(budget.washCount, globeRadius);
-    const washGeo = new THREE.BufferGeometry();
-    washGeo.setAttribute("position", new THREE.BufferAttribute(washData.positions, 3));
-    washGeo.setAttribute("color", new THREE.BufferAttribute(washData.colors, 3));
-    washGeo.setAttribute("aSize", new THREE.BufferAttribute(washData.sizes, 1));
-    washGeo.setAttribute("aPhase", new THREE.BufferAttribute(washData.phases, 1));
-
-    const washMat = new THREE.ShaderMaterial({
-      vertexShader: WASH_VERTEX_SHADER,
-      fragmentShader: WASH_FRAGMENT_SHADER,
-      uniforms: sharedUniforms,
-      vertexColors: true,
+    // 3. Layer 3: Sculptural BackSide Atmospheric Porcelain-Ink Rim Aura
+    const auraGeo = new THREE.SphereGeometry(globeRadius * 1.088, 64, 48);
+    const auraMat = new THREE.ShaderMaterial({
+      vertexShader: AURA_VERTEX_SHADER,
+      fragmentShader: AURA_FRAGMENT_SHADER,
+      side: THREE.BackSide,
       transparent: true,
       depthWrite: false,
     });
-    const washPoints = new THREE.Points(washGeo, washMat);
-    globeGroup.add(washPoints);
+    const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    globeGroup.add(auraMesh);
 
-    // 3. Pass 2: Crisp Sumi-e Coastlines & Ivory Urban Pinpoints
+    // 4. Layer 4: High-Density Coastline & Ridge Ink-Dust Stipple Shell
     const landData = buildInkLandParticles(budget.grainCount, globeRadius);
     const landGeo = new THREE.BufferGeometry();
     landGeo.setAttribute("position", new THREE.BufferAttribute(landData.positions, 3));
@@ -484,7 +768,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     const landPoints = new THREE.Points(landGeo, landMat);
     globeGroup.add(landPoints);
 
-    // 4. Pass 3a: Swirling Cyclone Ink Clouds around Globe
+    // 4b. Delicate Swirling Ink Mist Wisps
     const mistData = buildInkCloudMistParticles(budget.mistCount, globeRadius);
     const mistGeo = new THREE.BufferGeometry();
     mistGeo.setAttribute("position", new THREE.BufferAttribute(mistData.positions, 3));
@@ -504,7 +788,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     const mistPoints = new THREE.Points(mistGeo, mistMat);
     globeGroup.add(mistPoints);
 
-    // 5. Pass 3b: Expressive Chinese Calligraphy Ink-Fling Sweeps & Droplets
+    // 5. Layer 5a: Flowing Calligraphic Ink Ribbons + 5 Whisper-Thin Orbital Hairlines
     const splashGroup = new THREE.Group();
     const splashData = buildInkCalligraphySplashes(budget.splashCount, globeRadius);
     const splashGeo = new THREE.BufferGeometry();
@@ -513,6 +797,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     splashGeo.setAttribute("aSize", new THREE.BufferAttribute(splashData.sizes, 1));
     splashGeo.setAttribute("aPhase", new THREE.BufferAttribute(splashData.phases, 1));
     splashGeo.setAttribute("aSpeed", new THREE.BufferAttribute(splashData.speeds, 1));
+    splashGeo.setAttribute("aTangent", new THREE.BufferAttribute(splashData.tangents, 3));
 
     const splashMat = new THREE.ShaderMaterial({
       vertexShader: SPLASH_VERTEX_SHADER,
@@ -524,9 +809,25 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     });
     const splashPoints = new THREE.Points(splashGeo, splashMat);
     splashGroup.add(splashPoints);
+
+    const orbitLineMats: THREE.LineBasicMaterial[] = [];
+    const orbitLineGeos: THREE.BufferGeometry[] = [];
+    const curveLines = buildCalligraphyCurveLines(globeRadius);
+    for (const pts of curveLines) {
+      const lGeo = new THREE.BufferGeometry().setFromPoints(pts);
+      const lMat = new THREE.LineBasicMaterial({
+        color: new THREE.Color("#2D2F33"),
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+      });
+      orbitLineGeos.push(lGeo);
+      orbitLineMats.push(lMat);
+      splashGroup.add(new THREE.Line(lGeo, lMat));
+    }
     scene.add(splashGroup);
 
-    // 6. Pass 4: Dynamic Climate Weather Particles Layer
+    // 5b. Dynamic Regional Climate Weather Particles Layer
     const weatherData = buildWeatherParticles(budget.weatherCount, globeRadius);
     const weatherGeo = new THREE.BufferGeometry();
     weatherGeo.setAttribute("position", new THREE.BufferAttribute(weatherData.positions, 3));
@@ -550,33 +851,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
     globeGroup.add(weatherPoints);
 
-    // 7. Pass 5: Autonomous Flowing Golden Spirit Particle Ribbon (Phase 2 Cat Morph Ready)
-    const spiritGroup = new THREE.Group();
-    const spiritData = buildGoldenSpiritParticles(budget.spiritCount);
-    const spiritGeo = new THREE.BufferGeometry();
-    spiritGeo.setAttribute("position", new THREE.BufferAttribute(spiritData.positions, 3));
-    spiritGeo.setAttribute("color", new THREE.BufferAttribute(spiritData.colors, 3));
-    spiritGeo.setAttribute("aSize", new THREE.BufferAttribute(spiritData.sizes, 1));
-    spiritGeo.setAttribute("aPhase", new THREE.BufferAttribute(spiritData.phases, 1));
-    spiritGeo.setAttribute("aSpeed", new THREE.BufferAttribute(spiritData.speeds, 1));
-
-    const spiritUniforms = {
-      ...sharedUniforms,
-      uPulse: { value: 0 },
-    };
-    const spiritMat = new THREE.ShaderMaterial({
-      vertexShader: SPIRIT_VERTEX_SHADER,
-      fragmentShader: SPIRIT_FRAGMENT_SHADER,
-      uniforms: spiritUniforms,
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-    });
-    const spiritPoints = new THREE.Points(spiritGeo, spiritMat);
-    spiritGroup.add(spiritPoints);
-    scene.add(spiritGroup);
-
-    // 8. Node Connection Arcs (subtle monochrome ink-silver hairlines)
+    // 6. Layer 6: Luminous Geodesic Hub Arcs + Traveling Golden Pulses
     const arcs = buildArcData(projectsRef.current, globeRadius);
     const arcGroup = new THREE.Group();
     const arcObjects: {
@@ -589,7 +864,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     for (const arc of arcs) {
       const aGeo = new THREE.BufferGeometry().setFromPoints(arc.points);
       const aMat = new THREE.LineBasicMaterial({
-        color: new THREE.Color("#4A4844"),
+        color: new THREE.Color("#7E6B4B"),
         transparent: true,
         opacity: 0.24,
         depthWrite: false,
@@ -604,18 +879,40 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         toHub: t?.regionHub ?? "tokyo",
       });
     }
+
+    const pulseData = buildArcPulseData(arcs, budget.arcSparksPerArc);
+    const pulseGeo = new THREE.BufferGeometry();
+    const pulsePosAttr = new THREE.BufferAttribute(pulseData.positions, 3);
+    pulseGeo.setAttribute("position", pulsePosAttr);
+    pulseGeo.setAttribute("color", new THREE.BufferAttribute(pulseData.colors, 3));
+    pulseGeo.setAttribute("aSize", new THREE.BufferAttribute(pulseData.sizes, 1));
+
+    const pulseMat = new THREE.ShaderMaterial({
+      vertexShader: PULSE_VERTEX_SHADER,
+      fragmentShader: PULSE_FRAGMENT_SHADER,
+      uniforms: sharedUniforms,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    });
+    const pulsePoints = new THREE.Points(pulseGeo, pulseMat);
+    arcGroup.add(pulsePoints);
     globeGroup.add(arcGroup);
 
-    // 9. Restrained Regional Hub Coordinate Pins
+    // 6b. Multi-Ring Glowing Hub Beacons
     const hubVecs = new Map<RegionHubId, THREE.Vector3>();
     const hubCount = hubsRef.current.length;
     const hubPosArr = new Float32Array(hubCount * 3);
     const hubColArr = new Float32Array(hubCount * 3);
     const hubSizeArr = new Float32Array(hubCount);
-    const hubPhaseArr = new Float32Array(hubCount);
+    const hubActiveArr = new Float32Array(hubCount);
 
     hubsRef.current.forEach((hub, idx) => {
-      const v = latLngToVector3(hub.coordinates.lat, hub.coordinates.lng, globeRadius * 1.015);
+      const v = latLngToVector3(
+        hub.coordinates.lat,
+        hub.coordinates.lng,
+        globeRadius * 1.022
+      );
       hubVecs.set(hub.id, v);
       hubPosArr[idx * 3] = v.x;
       hubPosArr[idx * 3 + 1] = v.y;
@@ -624,44 +921,28 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       hubColArr[idx * 3] = rgb[0];
       hubColArr[idx * 3 + 1] = rgb[1];
       hubColArr[idx * 3 + 2] = rgb[2];
-      hubSizeArr[idx] = 8.8;
-      hubPhaseArr[idx] = idx * 0.7;
+      hubSizeArr[idx] = 22.0;
+      hubActiveArr[idx] = hub.id === activeHubRef.current ? 1.0 : 0.0;
     });
 
     const hubGeo = new THREE.BufferGeometry();
     hubGeo.setAttribute("position", new THREE.BufferAttribute(hubPosArr, 3));
     hubGeo.setAttribute("color", new THREE.BufferAttribute(hubColArr, 3));
-    hubGeo.setAttribute("aSize", new THREE.BufferAttribute(hubSizeArr, 1));
-    hubGeo.setAttribute("aPhase", new THREE.BufferAttribute(hubPhaseArr, 1));
+    const hubSizeAttr = new THREE.BufferAttribute(hubSizeArr, 1);
+    const hubActiveAttr = new THREE.BufferAttribute(hubActiveArr, 1);
+    hubGeo.setAttribute("aSize", hubSizeAttr);
+    hubGeo.setAttribute("aActive", hubActiveAttr);
 
     const hubMat = new THREE.ShaderMaterial({
-      vertexShader: LAND_VERTEX_SHADER,
-      fragmentShader: INK_FRAGMENT_SHADER,
-      uniforms: {
-        ...sharedUniforms,
-        uMotion: { value: 0 },
-      },
+      vertexShader: BEACON_VERTEX_SHADER,
+      fragmentShader: BEACON_FRAGMENT_SHADER,
+      uniforms: sharedUniforms,
       vertexColors: true,
       transparent: true,
       depthWrite: false,
     });
     const hubPoints = new THREE.Points(hubGeo, hubMat);
     globeGroup.add(hubPoints);
-
-    const ringPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 36; i += 1) {
-      const a = (i / 36) * Math.PI * 2;
-      ringPts.push(new THREE.Vector3(Math.cos(a) * 0.056, Math.sin(a) * 0.056, 0));
-    }
-    const ringGeo = new THREE.BufferGeometry().setFromPoints(ringPts);
-    const ringMat = new THREE.LineBasicMaterial({
-      color: new THREE.Color("#2554C7"),
-      transparent: true,
-      opacity: 0.78,
-      depthWrite: false,
-    });
-    const activeRing = new THREE.Line(ringGeo, ringMat);
-    globeGroup.add(activeRing);
 
     let viewWidth = 1000;
     let viewHeight = 720;
@@ -674,28 +955,24 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       camera.aspect = viewWidth / viewHeight;
 
       const isMobile = viewWidth < 760;
-      camera.fov = isMobile ? 42 : 34;
-      camera.position.set(0, 0, isMobile ? 5.25 : 4.95);
+      camera.fov = isMobile ? 42 : 33;
+      camera.position.set(0, 0, isMobile ? 5.25 : 4.9);
       camera.updateProjectionMatrix();
 
       if (isMobile) {
-        globeGroup.position.set(0, 0.06, 0);
+        globeGroup.position.set(0, 0.04, 0);
         globeGroup.scale.setScalar(0.95);
-        splashGroup.position.set(0, 0.06, 0);
-        splashGroup.scale.setScalar(0.9);
-        spiritGroup.position.set(0, 0.06, 0);
-        spiritGroup.scale.setScalar(0.86);
+        splashGroup.position.set(0, 0.04, 0);
+        splashGroup.scale.setScalar(0.92);
       } else {
-        globeGroup.position.set(0.02, 0.02, 0);
-        globeGroup.scale.setScalar(1.13);
-        splashGroup.position.set(0.02, 0.02, 0);
-        splashGroup.scale.setScalar(1.12);
-        spiritGroup.position.set(0.02, 0.02, 0);
-        spiritGroup.scale.setScalar(1.06);
+        globeGroup.position.set(0.03, 0.01, 0);
+        globeGroup.scale.setScalar(1.15);
+        splashGroup.position.set(0.03, 0.01, 0);
+        splashGroup.scale.setScalar(1.15);
       }
 
       const scaleUnit = Math.min(viewWidth, viewHeight) / 680;
-      sharedUniforms.uScalePx.value = Math.max(0.6, Math.min(1.4, scaleUnit));
+      sharedUniforms.uScalePx.value = Math.max(0.65, Math.min(1.42, scaleUnit));
     };
 
     layoutStage();
@@ -727,6 +1004,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
     const projTmp = new THREE.Vector3();
     const normTmp = new THREE.Vector3();
+    const arcPtTmp = new THREE.Vector3();
     let hubScreenList: { hub: RegionHub; x: number; y: number; visible: boolean }[] = [];
 
     let rafId = 0;
@@ -759,8 +1037,16 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       sharedUniforms.uTime.value = clockTime;
 
-      mistPoints.visible = showInkMistRef.current;
-      splashPoints.visible = showInkMistRef.current;
+      if (texFadeActive && texReadyProgress < 1.0) {
+        texReadyProgress = Math.min(1.0, texReadyProgress + dt * 2.4);
+        earthUniforms.uTexReady.value = texReadyProgress;
+        cloudUniforms.uTexReady.value = texReadyProgress;
+      }
+
+      const inkActive = showInkMistRef.current;
+      cloudMesh.visible = inkActive;
+      mistPoints.visible = inkActive;
+      splashGroup.visible = inkActive;
       weatherPoints.visible = showWeatherRef.current;
       arcGroup.visible = showConnectionsRef.current;
 
@@ -770,12 +1056,11 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         weatherUniforms.uWeatherMode.value = WEATHER_MODE_ID[currentHub.weatherKind];
       }
 
-      if (spiritPulseRef.current > 0.002) {
-        spiritPulseRef.current *= Math.exp(-3.4 * dt);
+      if (pulseBoostRef.current > 0.002) {
+        pulseBoostRef.current *= Math.exp(-3.2 * dt);
       } else {
-        spiritPulseRef.current = 0;
+        pulseBoostRef.current = 0;
       }
-      spiritUniforms.uPulse.value = spiritPulseRef.current;
 
       if (!draggingRef.current) {
         if (targetRotRef.current) {
@@ -805,7 +1090,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
             !reducedMotion &&
             Math.abs(velRef.current.y) < 0.04
           ) {
-            rotRef.current.y += dt * 0.072;
+            rotRef.current.y += dt * 0.068;
           }
         }
       }
@@ -814,34 +1099,50 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       globeGroup.rotation.y = rotRef.current.y;
       globeGroup.updateMatrixWorld();
 
+      // Gentle cursor parallax on orbital calligraphy curves
       if (!reducedMotion) {
-        splashGroup.rotation.y = Math.sin(clockTime * 0.14) * 0.05;
-        spiritGroup.rotation.z = Math.sin(clockTime * 0.25) * 0.04;
+        const pxTarget = cursorParallaxRef.current.x * 0.08;
+        const pyTarget = cursorParallaxRef.current.y * 0.06;
+        splashGroup.rotation.y +=
+          (pxTarget + Math.sin(clockTime * 0.14) * 0.04 - splashGroup.rotation.y) *
+          Math.min(1, dt * 4.5);
+        splashGroup.rotation.x +=
+          (pyTarget - splashGroup.rotation.x) * Math.min(1, dt * 4.5);
       }
 
-      for (const aObj of arcObjects) {
-        const hot =
-          aObj.fromHub === activeHubRef.current || aObj.toHub === activeHubRef.current;
-        aObj.mat.opacity = hot ? 0.64 : 0.18;
+      // Highlight geodesic arcs connected to active hub + glide golden pulses along curves
+      if (showConnectionsRef.current) {
+        for (const aObj of arcObjects) {
+          const hot =
+            aObj.fromHub === activeHubRef.current || aObj.toHub === activeHubRef.current;
+          aObj.mat.opacity = hot ? 0.68 : 0.2;
+          aObj.mat.color.set(hot ? "#9E7C4B" : "#5B5750");
+        }
+
+        if (!reducedMotion && arcs.length > 0 && pulseData.count > 0) {
+          const posArr = pulsePosAttr.array as Float32Array;
+          for (let i = 0; i < pulseData.count; i += 1) {
+            const arc = arcs[pulseData.arcIndices[i]];
+            if (!arc) continue;
+            const u = (pulseData.progress[i] + clockTime * pulseData.speeds[i]) % 1;
+            arc.curve.getPoint(u, arcPtTmp);
+            posArr[i * 3] = arcPtTmp.x;
+            posArr[i * 3 + 1] = arcPtTmp.y;
+            posArr[i * 3 + 2] = arcPtTmp.z;
+          }
+          pulsePosAttr.needsUpdate = true;
+        }
       }
 
-      const hSizeAttr = hubGeo.getAttribute("aSize") as THREE.BufferAttribute;
-      const hSizes = hSizeAttr.array as Float32Array;
+      const hSizes = hubSizeAttr.array as Float32Array;
+      const hActives = hubActiveAttr.array as Float32Array;
       hubsRef.current.forEach((hub, idx) => {
         const isActive = hub.id === activeHubRef.current;
-        hSizes[idx] = isActive ? 14.2 : 8.5;
-        if (isActive) {
-          const v = hubVecs.get(hub.id);
-          if (v) {
-            activeRing.position.copy(v);
-            activeRing.lookAt(v.clone().multiplyScalar(2));
-            const pulse = 1 + (reducedMotion ? 0 : Math.sin(clockTime * 3.8) * 0.26);
-            activeRing.scale.set(pulse, pulse, 1);
-            ringMat.color.set(hub.pinColor === "cobalt" ? "#2554C7" : "#C93B2B");
-          }
-        }
+        hSizes[idx] = isActive ? 31.0 : 21.0;
+        hActives[idx] = isActive ? 1.0 : 0.0;
       });
-      hSizeAttr.needsUpdate = true;
+      hubSizeAttr.needsUpdate = true;
+      hubActiveAttr.needsUpdate = true;
 
       glRenderer.render(scene, camera);
       if (!firstFrameFired) {
@@ -855,7 +1156,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         const rawLng = (-rotRef.current.y / (Math.PI / 180)) % 360;
         const centerLng =
           rawLng > 180 ? rawLng - 360 : rawLng < -180 ? rawLng + 360 : rawLng;
-        onTelemetryRef.current?.(centerLat, centerLng, currentFps);
+        onTelemetryRef.current?.(centerLat, centerLng, currentFps, glLabel);
       }
 
       hubScreenList = [];
@@ -874,15 +1175,15 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         const sy = ((-projTmp.y + 1) * 0.5) * viewHeight;
 
         const isActive = hub.id === activeHubRef.current;
-        if (facing < (isActive ? -0.05 : 0.18)) {
+        if (facing < (isActive ? -0.05 : 0.16)) {
           pillEl.style.opacity = "0";
           pillEl.style.pointerEvents = "none";
         } else {
-          const fade = isActive ? 1 : Math.min(1, Math.max(0.76, facing * 2.1));
+          const fade = isActive ? 1 : Math.min(1, Math.max(0.78, facing * 2.1));
           const leftSide = hub.id === "shanghai";
           const px = Math.max(
             12,
-            Math.min(viewWidth - 168, leftSide ? sx - 150 : sx + 14)
+            Math.min(viewWidth - 170, leftSide ? sx - 152 : sx + 16)
           );
           const py = Math.max(24, Math.min(viewHeight - 58, sy - 16));
           activePills.push({ id: hub.id, x: px, y: py, fade });
@@ -895,7 +1196,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         for (let j = 0; j < i; j += 1) {
           const dx = Math.abs(activePills[i].x - activePills[j].x);
           const dy = activePills[i].y - activePills[j].y;
-          if (dx < 145 && dy < 44) {
+          if (dx < 146 && dy < 44) {
             activePills[i].y = Math.min(viewHeight - 54, activePills[j].y + 44);
           }
         }
@@ -908,7 +1209,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
       }
 
-      if (!reducedMotion || targetRotRef.current || spiritPulseRef.current > 0.01) {
+      if (
+        !reducedMotion ||
+        targetRotRef.current ||
+        pulseBoostRef.current > 0.01 ||
+        (texFadeActive && texReadyProgress < 1.0)
+      ) {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
@@ -934,7 +1240,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       const px = clientX - rect.left;
       const py = clientY - rect.top;
       let best: RegionHub | null = null;
-      let bestD = 26;
+      let bestD = 28;
       for (const h of hubScreenList) {
         const d = Math.hypot(h.x - px, h.y - py);
         if (d < bestD) {
@@ -963,6 +1269,14 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        cursorParallaxRef.current = {
+          x: ((e.clientX - rect.left) / rect.width - 0.5) * 2,
+          y: ((e.clientY - rect.top) / rect.height - 0.5) * 2,
+        };
+      }
+
       if (!pointerDown) {
         const hit = hitTestHub(e.clientX, e.clientY);
         canvas.style.cursor = hit ? "pointer" : "grab";
@@ -1002,13 +1316,14 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
           onSelectHubRef.current(hit);
         }
       } else if (moved > 18) {
-        spiritPulseRef.current = 0.9;
+        pulseBoostRef.current = 0.9;
       }
       startRaf();
     };
 
     const onPointerLeave = () => {
       hoverPauseRef.current = false;
+      cursorParallaxRef.current = { x: 0, y: 0 };
       if (!pointerDown) onHoverHubRef.current(null);
     };
 
@@ -1019,6 +1334,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     canvas.addEventListener("pointerleave", onPointerLeave);
 
     return () => {
+      disposed = true;
       if (rafId) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
@@ -1029,20 +1345,32 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       canvas.removeEventListener("pointercancel", onPointerUp);
       canvas.removeEventListener("pointerleave", onPointerLeave);
 
-      innerGeo.dispose();
-      innerMat.dispose();
-      washGeo.dispose();
-      washMat.dispose();
+      placeholderLand.dispose();
+      placeholderTopo.dispose();
+      placeholderNight.dispose();
+      placeholderCloud.dispose();
+      for (const tex of loadedTextures) {
+        tex.dispose();
+      }
+
+      earthGeo.dispose();
+      earthMat.dispose();
+      cloudGeo.dispose();
+      cloudMat.dispose();
+      auraGeo.dispose();
+      auraMat.dispose();
       landGeo.dispose();
       landMat.dispose();
       mistGeo.dispose();
       mistMat.dispose();
       splashGeo.dispose();
       splashMat.dispose();
+      for (const g of orbitLineGeos) g.dispose();
+      for (const m of orbitLineMats) m.dispose();
       weatherGeo.dispose();
       weatherMat.dispose();
-      spiritGeo.dispose();
-      spiritMat.dispose();
+      pulseGeo.dispose();
+      pulseMat.dispose();
       for (const obj of arcObjects) {
         obj.mat.dispose();
       }
@@ -1051,8 +1379,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       });
       hubGeo.dispose();
       hubMat.dispose();
-      ringGeo.dispose();
-      ringMat.dispose();
       glRenderer.dispose();
     };
   }, []);
@@ -1066,7 +1392,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       {!fallbackMode && (
         <canvas
           ref={canvasRef}
-          aria-label="黑白水墨粒子地球与飞墨粒子流"
+          aria-label="水墨粒子地球与流墨轨道"
           className={`block h-full w-full touch-none transition-opacity duration-700 ${
             webglReady ? "opacity-100" : "opacity-0"
           }`}

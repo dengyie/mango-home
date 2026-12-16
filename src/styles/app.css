@@ -21,7 +21,7 @@
   --atlas-line-strong: rgba(20, 20, 20, 0.22);
   --atlas-line-faint: rgba(20, 20, 20, 0.055);
 
-  /* Restrained Regional Coordinate Anchors + Warm Amber Cat Highlight */
+  /* Restrained Regional Coordinate Anchors + Warm Amber & Sakura Accents */
   --atlas-vermilion: #c93b2b;
   --atlas-vermilion-wash: rgba(201, 59, 43, 0.12);
 
@@ -32,6 +32,9 @@
   --atlas-gold: #c98a3a;
   --atlas-gold-deep: #8c5c20;
   --atlas-gold-wash: rgba(201, 138, 58, 0.13);
+
+  --atlas-sakura: #df9aa6;
+  --atlas-sakura-soft: rgba(223, 154, 166, 0.34);
 
   /* Soft Museum Glass Elevations */
   --atlas-shadow:
@@ -48,6 +51,12 @@
   --ink-2: var(--atlas-ink-2);
   --line: var(--atlas-line);
   --line-2: var(--atlas-line-strong);
+}
+
+[data-paper-tone="ivory"] {
+  --atlas-bg: #faf8f4;
+  --atlas-bg-elevated: #fdfbf8;
+  --atlas-surface: rgba(255, 255, 253, 0.84);
 }
 
 html,
@@ -107,8 +116,8 @@ body {
 /* Warm Rice Paper + Restrained Micro Dot Grid + Subtle Paper Fiber Texture */
 .atlas-rice-paper {
   background-image:
-    radial-gradient(rgba(20, 20, 20, 0.06) 0.9px, transparent 0.9px),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    radial-gradient(rgba(20, 20, 20, 0.05) 0.85px, transparent 0.85px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.038'/%3E%3C/svg%3E");
   background-size: 24px 24px, 220px 220px;
 }
 
@@ -143,8 +152,231 @@ body {
   display: none;
 }
 
+/* Top-Right Sumi-e Branch & Breeze Keyframes */
+@keyframes sumi-branch-settle {
+  0% {
+    opacity: 0;
+    transform: translate3d(12px, -8px, 0) scale(0.975);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sumi-sway-trunk {
+  0%,
+  100% {
+    transform: rotate(-0.35deg);
+  }
+  50% {
+    transform: rotate(0.55deg);
+  }
+}
+
+@keyframes sumi-sway-twig-upper {
+  0%,
+  100% {
+    transform: rotate(-1.1deg);
+  }
+  50% {
+    transform: rotate(1.35deg);
+  }
+}
+
+@keyframes sumi-sway-twig-main {
+  0%,
+  100% {
+    transform: rotate(1.15deg);
+  }
+  50% {
+    transform: rotate(-1.45deg);
+  }
+}
+
+@keyframes sumi-sway-twig-lower {
+  0%,
+  100% {
+    transform: rotate(-1.4deg);
+  }
+  50% {
+    transform: rotate(1.6deg);
+  }
+}
+
+@keyframes sumi-sway-twig-tip {
+  0%,
+  100% {
+    transform: rotate(1.5deg);
+  }
+  50% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes sumi-leaf-flutter-a {
+  0%,
+  100% {
+    transform: rotate(-2.4deg);
+  }
+  50% {
+    transform: rotate(3.2deg);
+  }
+}
+
+@keyframes sumi-leaf-flutter-b {
+  0%,
+  100% {
+    transform: rotate(2.6deg);
+  }
+  50% {
+    transform: rotate(-3.4deg);
+  }
+}
+
+@keyframes sumi-petal-drift-a {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, -10px, 0) rotate(-18deg);
+  }
+  18% {
+    opacity: 0.72;
+  }
+  60% {
+    opacity: 0.62;
+    transform: translate3d(-44px, 78px, 0) rotate(22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-96px, 165px, 0) rotate(-28deg);
+  }
+}
+
+@keyframes sumi-petal-drift-b {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, -6px, 0) rotate(12deg);
+  }
+  20% {
+    opacity: 0.56;
+  }
+  65% {
+    opacity: 0.45;
+    transform: translate3d(-58px, 94px, 0) rotate(-32deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-118px, 190px, 0) rotate(18deg);
+  }
+}
+
+@keyframes sumi-petal-drift-c {
+  0% {
+    opacity: 0;
+    transform: translate3d(24px, -12px, 0) rotate(0deg);
+  }
+  22% {
+    opacity: 0.48;
+  }
+  58% {
+    opacity: 0.36;
+    transform: translate3d(-34px, 68px, 0) rotate(-20deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-84px, 146px, 0) rotate(28deg);
+  }
+}
+
+@keyframes atlas-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.sumi-branch-enter {
+  animation: sumi-branch-settle 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sumi-trunk-sway {
+  transform-origin: 536px 84px;
+  animation: sumi-sway-trunk 9.5s ease-in-out infinite;
+}
+
+.sumi-breeze-react {
+  transform-origin: 490px 118px;
+  transform: translateX(var(--breeze-tx, 0px)) rotate(var(--breeze-rot, 0deg));
+  transition: transform 110ms linear;
+}
+
+.sumi-twig-upper {
+  transform-origin: 432px 156px;
+  animation: sumi-sway-twig-upper 7.2s ease-in-out infinite;
+}
+
+.sumi-twig-main {
+  transform-origin: 332px 218px;
+  animation: sumi-sway-twig-main 8.4s ease-in-out infinite;
+}
+
+.sumi-twig-lower {
+  transform-origin: 404px 184px;
+  animation: sumi-sway-twig-lower 6.8s ease-in-out infinite;
+}
+
+.sumi-twig-tip {
+  transform-origin: 242px 236px;
+  animation: sumi-sway-twig-tip 5.4s ease-in-out infinite;
+}
+
+.sumi-leaf-flutter-a {
+  transform-origin: 0px 0px;
+  animation: sumi-leaf-flutter-a 3.8s ease-in-out infinite;
+}
+
+.sumi-leaf-flutter-b {
+  transform-origin: 0px 0px;
+  animation: sumi-leaf-flutter-b 4.3s ease-in-out infinite;
+}
+
+.sumi-petal-drift-a {
+  animation: sumi-petal-drift-a 13.5s ease-in-out 0.8s infinite;
+}
+
+.sumi-petal-drift-b {
+  animation: sumi-petal-drift-b 16s ease-in-out 4.2s infinite;
+}
+
+.sumi-petal-drift-c {
+  animation: sumi-petal-drift-c 14.8s ease-in-out 2.5s infinite;
+}
+
+.atlas-orbit-spin {
+  transform-origin: 12px 12px;
+  animation: atlas-orbit-spin 22s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .atlas-card {
+  .atlas-card,
+  .sumi-breeze-react {
     transition: none;
+  }
+
+  .sumi-branch-enter,
+  .sumi-trunk-sway,
+  .sumi-twig-upper,
+  .sumi-twig-main,
+  .sumi-twig-lower,
+  .sumi-twig-tip,
+  .sumi-leaf-flutter-a,
+  .sumi-leaf-flutter-b,
+  .sumi-petal-drift-a,
+  .sumi-petal-drift-b,
+  .sumi-petal-drift-c,
+  .atlas-orbit-spin {
+    animation: none !important;
   }
 }

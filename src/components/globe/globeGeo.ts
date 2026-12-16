@@ -47,6 +47,7 @@ export interface InkSplashParticleData {
   sizes: Float32Array;
   phases: Float32Array;
   speeds: Float32Array;
+  tangents: Float32Array;
   count: number;
 }
 
@@ -58,10 +59,142 @@ export interface ArcLink {
   curve: THREE.QuadraticBezierCurve3;
 }
 
+export interface ArcPulseParticleData {
+  positions: Float32Array;
+  colors: Float32Array;
+  sizes: Float32Array;
+  progress: Float32Array;
+  arcIndices: Uint16Array;
+  speeds: Float32Array;
+  count: number;
+}
+
+interface OrbitalRibbonSpec {
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  rxScale: number;
+  ryScale: number;
+  offsetY: number;
+  arcStart: number;
+  arcSpan: number;
+  spread: number;
+  hasLine: boolean;
+}
+
+const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
+  // Primary lower-left to upper-right sweeping ink trajectory
+  {
+    rotX: 0.42,
+    rotY: -0.35,
+    rotZ: 0.48,
+    rxScale: 1.24,
+    ryScale: 1.15,
+    offsetY: 0.02,
+    arcStart: -2.4,
+    arcSpan: 5.5,
+    spread: 0.032,
+    hasLine: true,
+  },
+  // Counter-tilted equatorial wisp wrapping right limb
+  {
+    rotX: -0.38,
+    rotY: 0.28,
+    rotZ: -0.44,
+    rxScale: 1.28,
+    ryScale: 1.14,
+    offsetY: -0.04,
+    arcStart: -1.6,
+    arcSpan: 5.1,
+    spread: 0.028,
+    hasLine: true,
+  },
+  // High polar-tilt calligraphic loop echoing gallery sketch lines
+  {
+    rotX: 0.78,
+    rotY: 0.46,
+    rotZ: 0.24,
+    rxScale: 1.32,
+    ryScale: 1.16,
+    offsetY: 0.05,
+    arcStart: -0.8,
+    arcSpan: 4.8,
+    spread: 0.034,
+    hasLine: true,
+  },
+  // Diagonal lower arc hugging the southern ink cloud
+  {
+    rotX: -0.66,
+    rotY: -0.42,
+    rotZ: 0.62,
+    rxScale: 1.36,
+    ryScale: 1.18,
+    offsetY: -0.06,
+    arcStart: 0.4,
+    arcSpan: 4.9,
+    spread: 0.038,
+    hasLine: true,
+  },
+  // Outer wispy halo orbit (sparse expressive ink droplets)
+  {
+    rotX: 0.18,
+    rotY: 0.65,
+    rotZ: -0.72,
+    rxScale: 1.44,
+    ryScale: 1.24,
+    offsetY: 0.01,
+    arcStart: -2.1,
+    arcSpan: 5.4,
+    spread: 0.045,
+    hasLine: true,
+  },
+  // Inner hugging silhouette current
+  {
+    rotX: -0.22,
+    rotY: -0.58,
+    rotZ: 0.18,
+    rxScale: 1.14,
+    ryScale: 1.12,
+    offsetY: 0.03,
+    arcStart: 0,
+    arcSpan: Math.PI * 2,
+    spread: 0.022,
+    hasLine: false,
+  },
+  // High crest ribbon gliding behind northern hemisphere
+  {
+    rotX: 0.56,
+    rotY: -0.72,
+    rotZ: -0.32,
+    rxScale: 1.4,
+    ryScale: 1.22,
+    offsetY: 0.04,
+    arcStart: -1.2,
+    arcSpan: 4.4,
+    spread: 0.042,
+    hasLine: false,
+  },
+];
+
+function evalOrbitalRibbonPoint(
+  spec: OrbitalRibbonSpec,
+  t: number,
+  radius: number,
+  euler: THREE.Euler,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  const angle = spec.arcStart + t * spec.arcSpan;
+  const rx = radius * spec.rxScale;
+  const ry = radius * spec.ryScale;
+  out.set(Math.cos(angle) * rx, Math.sin(angle) * ry + spec.offsetY, 0);
+  out.applyEuler(euler);
+  return out;
+}
+
 export function latLngToVector3(
   lat: number,
   lng: number,
-  radius = 1.12
+  radius = 1.18
 ): THREE.Vector3 {
   const rLat = lat * DEG2RAD;
   const rLng = lng * DEG2RAD;
@@ -95,12 +228,12 @@ export function shortestAngleDelta(from: number, to: number): number {
 export function getParticleBudget(reducedMotion = false): ParticleBudget {
   if (typeof window === "undefined") {
     return {
-      washCount: 5200,
-      grainCount: 12000,
-      mistCount: 2800,
-      weatherCount: 1300,
+      washCount: 4400,
+      grainCount: 11500,
+      mistCount: 2400,
+      weatherCount: 1100,
       splashCount: 1600,
-      spiritCount: 950,
+      spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
     };
@@ -110,35 +243,35 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
     typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
   if (reducedMotion || width < 768 || cores <= 2) {
     return {
-      washCount: 2800,
-      grainCount: 6200,
-      mistCount: 1400,
-      weatherCount: 650,
+      washCount: 2400,
+      grainCount: 6400,
+      mistCount: 1300,
+      weatherCount: 600,
       splashCount: 900,
-      spiritCount: 520,
+      spiritCount: 0,
       arcSparksPerArc: 1,
       tier: "compact",
     };
   }
   if (cores <= 4 || width < 1280) {
     return {
-      washCount: 5200,
-      grainCount: 12000,
-      mistCount: 2800,
-      weatherCount: 1300,
+      washCount: 4400,
+      grainCount: 11500,
+      mistCount: 2400,
+      weatherCount: 1100,
       splashCount: 1600,
-      spiritCount: 950,
+      spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
     };
   }
   return {
-    washCount: 8400,
-    grainCount: 19000,
-    mistCount: 4400,
-    weatherCount: 2200,
-    splashCount: 2600,
-    spiritCount: 1500,
+    washCount: 6800,
+    grainCount: 17500,
+    mistCount: 3800,
+    weatherCount: 1800,
+    splashCount: 2400,
+    spiritCount: 0,
     arcSparksPerArc: 2,
     tier: "gallery",
   };
@@ -260,7 +393,7 @@ function pickCell(
  */
 export function buildSumiWashParticles(
   targetCount: number,
-  radius = 1.12
+  radius = 1.18
 ): InkLandParticleData {
   const sampler = getLandSampler();
   const rng = mulberry32(9102026);
@@ -283,7 +416,7 @@ export function buildSumiWashParticles(
     const lng = baseLng + rng() * cellLngStep;
     const lat = baseLat - rng() * cellLatStep;
 
-    const r = radius * (0.994 + rng() * 0.005);
+    const r = radius * (0.996 + rng() * 0.005);
     const v = latLngToVector3(lat, lng, r);
     positions[i * 3] = v.x;
     positions[i * 3 + 1] = v.y;
@@ -295,7 +428,7 @@ export function buildSumiWashParticles(
     colors[i * 3 + 1] = gray;
     colors[i * 3 + 2] = gray;
 
-    sizes[i] = 6.5 + rng() * 10.5;
+    sizes[i] = 6.0 + rng() * 9.0;
     phases[i] = rng() * Math.PI * 2;
   }
 
@@ -303,11 +436,12 @@ export function buildSumiWashParticles(
 }
 
 /**
- * Pass 2: Crisp Sumi-e ink coastlines + FBM grain + subtle luminous ivory urban pinpoints.
+ * Crisp coastline & ridge ink-dust stipple shell + subtle warm ivory urban pinpoints.
+ * Zero ocean noise keeps the warm rice-paper oceans luminous and clean.
  */
 export function buildInkLandParticles(
   targetCount: number,
-  radius = 1.12
+  radius = 1.18
 ): InkLandParticleData {
   const sampler = getLandSampler();
   const rng = mulberry32(20261216);
@@ -317,38 +451,17 @@ export function buildInkLandParticles(
   const sizes = new Float32Array(targetCount);
   const phases = new Float32Array(targetCount);
 
-  const deepSumi = [0.05, 0.05, 0.05];
-  const charcoal = [0.13, 0.13, 0.13];
-  const slateInk = [0.24, 0.24, 0.24];
-  const dilutedAsh = [0.42, 0.42, 0.41];
-  const paleSilver = [0.62, 0.62, 0.61];
-  const ivoryPinpoint = [0.98, 0.96, 0.92];
+  const deepSumi = [0.055, 0.059, 0.067]; // #0E0F11
+  const charcoal = [0.133, 0.141, 0.157]; // #222428
+  const slateInk = [0.267, 0.278, 0.302]; // #44474D
+  const dilutedAsh = [0.471, 0.478, 0.494]; // #787A7E
+  const ivoryPinpoint = [0.98, 0.961, 0.91]; // #FAF5E8 (|R-B| = 0.07 < 0.08)
 
   const cellLngStep = 360 / ATLAS_WIDTH;
   const cellLatStep = 180 / ATLAS_HEIGHT;
-
-  const oceanCount = Math.floor(targetCount * 0.05);
-  const coastLimit = oceanCount + Math.floor(targetCount * 0.36);
+  const coastLimit = Math.floor(targetCount * 0.55);
 
   for (let i = 0; i < targetCount; i += 1) {
-    if (i < oceanCount) {
-      const u = rng();
-      const v = rng();
-      const theta = u * Math.PI * 2;
-      const phi = Math.acos(2 * v - 1);
-      const r = radius * 0.992;
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = r * Math.cos(phi);
-      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-
-      colors[i * 3] = 0.56;
-      colors[i * 3 + 1] = 0.56;
-      colors[i * 3 + 2] = 0.55;
-      sizes[i] = 0.95 + rng() * 0.65;
-      phases[i] = rng() * Math.PI * 2;
-      continue;
-    }
-
     const isCoast = i < coastLimit && sampler.coastCells.length > 0;
     const cell = isCoast
       ? pickCell(sampler.coastCells, sampler.coastCdf, rng)
@@ -359,7 +472,7 @@ export function buildInkLandParticles(
     const lng = baseLng + rng() * cellLngStep;
     const lat = baseLat - rng() * cellLatStep;
 
-    const rJitter = radius * (isCoast ? 1.001 + rng() * 0.004 : 0.996 + rng() * 0.006);
+    const rJitter = radius * (isCoast ? 1.004 + rng() * 0.004 : 1.002 + rng() * 0.005);
     const vec = latLngToVector3(lat, lng, rJitter);
     positions[i * 3] = vec.x;
     positions[i * 3 + 1] = vec.y;
@@ -371,27 +484,24 @@ export function buildInkLandParticles(
     let rgb: number[];
     let sz: number;
 
-    if (speck < 0.05) {
+    if (speck < 0.06) {
       rgb = ivoryPinpoint;
-      sz = 1.6 + rng() * 1.5;
+      sz = 1.05 + rng() * 1.15;
     } else if (isCoast) {
-      rgb = speck < 0.76 ? deepSumi : charcoal;
-      sz = 1.65 + rng() * 1.95;
-    } else if (wash < 0.34) {
-      rgb = paleSilver;
-      sz = 1.8 + rng() * 1.9;
-    } else if (wash < 0.54) {
+      rgb = speck < 0.72 ? deepSumi : charcoal;
+      sz = 1.0 + rng() * 1.15;
+    } else if (wash < 0.36) {
       rgb = dilutedAsh;
-      sz = 1.7 + rng() * 1.9;
-    } else if (wash < 0.72) {
+      sz = 0.9 + rng() * 1.05;
+    } else if (wash < 0.62) {
       rgb = slateInk;
-      sz = 1.6 + rng() * 1.8;
-    } else if (wash < 0.86) {
+      sz = 0.95 + rng() * 1.1;
+    } else if (wash < 0.84) {
       rgb = charcoal;
-      sz = 1.5 + rng() * 1.8;
+      sz = 0.92 + rng() * 1.08;
     } else {
       rgb = deepSumi;
-      sz = 1.45 + rng() * 1.75;
+      sz = 0.88 + rng() * 1.05;
     }
 
     colors[i * 3] = rgb[0];
@@ -405,12 +515,12 @@ export function buildInkLandParticles(
 }
 
 /**
- * Pass 3: Sweeping asymmetric Chinese calligraphy ink-fling ribbons & splatter droplets in 3D space.
- * Organic painterly sweeps around the Earth (never rigid geometric rings).
+ * Asymmetric 3D calligraphic orbital particle ribbons (79%) + controlled limb ink-smoke wisps (21%).
+ * Tightly bounded to 1.04R–1.48R so surrounding gallery margins stay pristine rice paper.
  */
 export function buildInkCalligraphySplashes(
   targetCount: number,
-  radius = 1.12
+  radius = 1.18
 ): InkSplashParticleData {
   const rng = mulberry32(558812);
   const positions = new Float32Array(targetCount * 3);
@@ -418,61 +528,99 @@ export function buildInkCalligraphySplashes(
   const sizes = new Float32Array(targetCount);
   const phases = new Float32Array(targetCount);
   const speeds = new Float32Array(targetCount);
+  const tangents = new Float32Array(targetCount * 3);
+
+  const eulers = ORBITAL_RIBBONS.map(
+    (s) => new THREE.Euler(s.rotX, s.rotY, s.rotZ, "XYZ")
+  );
+  const pt = new THREE.Vector3();
+  const ptNext = new THREE.Vector3();
+  const tang = new THREE.Vector3();
+  const wispSplit = Math.floor(targetCount * 0.79);
 
   for (let i = 0; i < targetCount; i += 1) {
-    const group = i % 10;
-    let x = 0;
-    let y = 0;
-    let z = 0;
-    let sz = 2.0;
-    let shade = 0.12;
+    if (i < wispSplit) {
+      const rIdx = i % ORBITAL_RIBBONS.length;
+      const spec = ORBITAL_RIBBONS[rIdx];
+      const euler = eulers[rIdx];
+      const t = rng();
+      evalOrbitalRibbonPoint(spec, t, radius, euler, pt);
+      evalOrbitalRibbonPoint(spec, Math.min(1, t + 0.008), radius, euler, ptNext);
+      tang.copy(ptNext).sub(pt);
+      if (tang.lengthSq() < 1e-6) tang.set(0, 1, 0);
+      tang.normalize();
 
-    if (group < 4) {
-      // Main diagonal brush sweep: lower-left -> behind/around right limb -> upper-right spray
-      const t = rng();
-      const angle = -2.2 + t * 3.1;
-      const spread = (rng() - 0.5) * (0.08 + 0.14 * Math.sin(t * Math.PI));
-      const r = radius * (1.06 + t * 0.42) + spread;
-      x = Math.cos(angle) * r * 1.18 + (rng() - 0.5) * 0.08;
-      y = Math.sin(angle) * r * 0.86 - 0.1 + t * 0.35 + (rng() - 0.5) * 0.06;
-      z = Math.sin(t * Math.PI * 1.4) * 0.55 - 0.18 + (rng() - 0.5) * 0.18;
-      const isSoftWisp = rng() < 0.25;
-      sz = isSoftWisp ? 8.5 + rng() * 8.0 : 1.4 + rng() * 3.6;
-      shade = isSoftWisp ? 0.32 + rng() * 0.32 : 0.06 + rng() * 0.18;
-    } else if (group < 7) {
-      // Counter-sweep arc across bottom-right into mid-left
-      const t = rng();
-      const angle = 2.6 - t * 2.5;
-      const r = radius * (1.08 + t * 0.34);
-      x = Math.cos(angle) * r * 1.12 + 0.12;
-      y = -0.35 + Math.sin(t * Math.PI) * 0.48 - t * 0.45 + (rng() - 0.5) * 0.08;
-      z = -0.15 + Math.cos(t * Math.PI) * 0.45 + (rng() - 0.5) * 0.14;
-      const isSoftWisp = rng() < 0.3;
-      sz = isSoftWisp ? 7.5 + rng() * 7.5 : 1.3 + rng() * 3.2;
-      shade = isSoftWisp ? 0.38 + rng() * 0.30 : 0.07 + rng() * 0.2;
+      const radialScatter = (rng() - 0.5) * spec.spread * radius;
+      const lateralScatter = (rng() - 0.5) * spec.spread * radius;
+      const normPt = pt.clone().normalize();
+      pt.addScaledVector(normPt, radialScatter);
+      pt.z += lateralScatter * 0.65;
+
+      const isDroplet = rng() < 0.16;
+      const shade = isDroplet ? 0.07 + rng() * 0.14 : 0.14 + rng() * 0.28;
+      positions[i * 3] = pt.x;
+      positions[i * 3 + 1] = pt.y;
+      positions[i * 3 + 2] = pt.z;
+      colors[i * 3] = shade;
+      colors[i * 3 + 1] = shade;
+      colors[i * 3 + 2] = shade;
+      sizes[i] = isDroplet ? 2.4 + rng() * 2.4 : 1.05 + rng() * 1.9;
+      phases[i] = t * Math.PI * 2 + rng() * 0.8;
+      speeds[i] = 0.35 + rng() * 0.55;
+      tangents[i * 3] = tang.x;
+      tangents[i * 3 + 1] = tang.y;
+      tangents[i * 3 + 2] = tang.z;
     } else {
-      // Wide calligraphic flung ink droplets in depth of field
-      const a = rng() * Math.PI * 2;
-      const r = radius * (1.16 + Math.pow(rng(), 0.7) * 0.65);
-      x = Math.cos(a) * r * (1.1 + rng() * 0.35);
-      y = Math.sin(a) * r * (0.78 + rng() * 0.3);
-      z = (rng() - 0.5) * 0.9;
-      sz = 1.2 + Math.pow(rng(), 1.8) * 5.2;
-      shade = 0.06 + rng() * 0.28;
-    }
+      // Controlled ink-smoke curls closely hugging lower-left & upper-right limbs (1.04R–1.28R)
+      const upperRight = i % 2 === 0;
+      const baseAngle = upperRight ? 0.45 + (rng() - 0.5) * 0.95 : -2.25 + (rng() - 0.5) * 1.1;
+      const curlRadius = radius * (1.04 + Math.pow(rng(), 1.2) * 0.24);
+      const x = Math.cos(baseAngle) * curlRadius;
+      const y = Math.sin(baseAngle) * curlRadius * 0.94;
+      const z = (rng() - 0.5) * radius * 0.52;
 
-    positions[i * 3] = x;
-    positions[i * 3 + 1] = y;
-    positions[i * 3 + 2] = z;
-    colors[i * 3] = shade;
-    colors[i * 3 + 1] = shade;
-    colors[i * 3 + 2] = shade;
-    sizes[i] = sz;
-    phases[i] = rng() * Math.PI * 2;
-    speeds[i] = 0.2 + rng() * 0.5;
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+
+      const softSmoke = rng() < 0.65;
+      const shade = softSmoke ? 0.36 + rng() * 0.28 : 0.12 + rng() * 0.18;
+      colors[i * 3] = shade;
+      colors[i * 3 + 1] = shade;
+      colors[i * 3 + 2] = shade;
+      sizes[i] = softSmoke ? 5.5 + rng() * 6.5 : 1.4 + rng() * 2.2;
+      phases[i] = rng() * Math.PI * 2;
+      speeds[i] = 0.22 + rng() * 0.38;
+      tangents[i * 3] = upperRight ? 0.65 : -0.65;
+      tangents[i * 3 + 1] = 0.58;
+      tangents[i * 3 + 2] = 0.2;
+    }
   }
 
-  return { positions, colors, sizes, phases, speeds, count: targetCount };
+  return { positions, colors, sizes, phases, speeds, tangents, count: targetCount };
+}
+
+/**
+ * Generates 5 ultra-thin curved 3D hairline arcs aligned with the primary calligraphic orbits.
+ */
+export function buildCalligraphyCurveLines(radius = 1.18): THREE.Vector3[][] {
+  const lines: THREE.Vector3[][] = [];
+  const tmp = new THREE.Vector3();
+  const segments = 96;
+
+  for (const spec of ORBITAL_RIBBONS) {
+    if (!spec.hasLine) continue;
+    const euler = new THREE.Euler(spec.rotX, spec.rotY, spec.rotZ, "XYZ");
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= segments; s += 1) {
+      const t = s / segments;
+      evalOrbitalRibbonPoint(spec, t, radius, euler, tmp);
+      pts.push(tmp.clone());
+    }
+    lines.push(pts);
+  }
+
+  return lines;
 }
 
 /**
@@ -480,7 +628,7 @@ export function buildInkCalligraphySplashes(
  */
 export function buildInkCloudMistParticles(
   count: number,
-  radius = 1.12
+  radius = 1.18
 ): InkCloudMistData {
   const rng = mulberry32(4172026);
   const positions = new Float32Array(count * 3);
@@ -493,49 +641,49 @@ export function buildInkCloudMistParticles(
     let lat: number;
     let lng: number;
 
-    if (i < count * 0.42) {
+    if (i < count * 0.44) {
       const arm = i % 3;
       const u = rng();
       const angle = u * Math.PI * 4.5 + arm * ((Math.PI * 2) / 3);
-      const spread = 5 + u * 34 + (rng() - 0.5) * 7;
+      const spread = 5 + u * 32 + (rng() - 0.5) * 6;
       lat = 22 + Math.sin(angle) * spread * 0.72;
-      lng = 128 + Math.cos(angle) * spread * 0.95;
-    } else if (i < count * 0.72) {
+      lng = 126 + Math.cos(angle) * spread * 0.95;
+    } else if (i < count * 0.74) {
       const u = rng();
       const angle = u * Math.PI * 3.5;
-      const spread = 6 + u * 32 + (rng() - 0.5) * 8;
-      lat = -12 + Math.sin(angle + 1.1) * spread * 0.65;
-      lng = 68 + Math.cos(angle) * spread;
+      const spread = 6 + u * 30 + (rng() - 0.5) * 7;
+      lat = -10 + Math.sin(angle + 1.1) * spread * 0.65;
+      lng = 72 + Math.cos(angle) * spread;
     } else {
-      lat = (rng() - 0.5) * 145;
+      lat = (rng() - 0.5) * 140;
       lng = (rng() - 0.5) * 360;
     }
 
-    const shell = radius * (1.015 + Math.pow(rng(), 1.4) * 0.14);
+    const shell = radius * (1.022 + Math.pow(rng(), 1.4) * 0.085);
     const v = latLngToVector3(lat, lng, shell);
     positions[i * 3] = v.x;
     positions[i * 3 + 1] = v.y;
     positions[i * 3 + 2] = v.z;
 
-    const shade = 0.18 + rng() * 0.42;
+    const shade = 0.2 + rng() * 0.4;
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade;
     colors[i * 3 + 2] = shade;
 
-    sizes[i] = 8.0 + rng() * 14.5;
+    sizes[i] = 6.5 + rng() * 11.5;
     phases[i] = rng() * Math.PI * 2;
-    speeds[i] = 0.15 + rng() * 0.35;
+    speeds[i] = 0.14 + rng() * 0.3;
   }
 
   return { positions, colors, sizes, phases, speeds, count };
 }
 
 /**
- * Dynamic ambient monochrome weather streaks & atmospheric dust.
+ * Atmospheric climate weather streaks tightly hugging the 1.04R–1.20R shell.
  */
 export function buildWeatherParticles(
   count: number,
-  radius = 1.12
+  radius = 1.18
 ): WeatherParticleData {
   const rng = mulberry32(883192);
   const positions = new Float32Array(count * 3);
@@ -549,18 +697,18 @@ export function buildWeatherParticles(
     const v = rng();
     const theta = u * Math.PI * 2;
     const phi = Math.acos(2 * v - 1);
-    const shell = radius * (1.03 + rng() * 0.28);
+    const shell = radius * (1.04 + rng() * 0.16);
 
     positions[i * 3] = shell * Math.sin(phi) * Math.cos(theta);
     positions[i * 3 + 1] = shell * Math.cos(phi);
     positions[i * 3 + 2] = shell * Math.sin(phi) * Math.sin(theta);
 
-    const gray = 0.14 + rng() * 0.36;
+    const gray = 0.14 + rng() * 0.34;
     colors[i * 3] = gray;
     colors[i * 3 + 1] = gray;
     colors[i * 3 + 2] = gray;
 
-    sizes[i] = 1.15 + rng() * 2.1;
+    sizes[i] = 1.05 + rng() * 1.85;
     phases[i] = rng() * Math.PI * 2;
     speeds[i] = 0.35 + rng() * 0.85;
   }
@@ -573,7 +721,7 @@ export function buildWeatherParticles(
  */
 export function buildArcData(
   projects: ProjectItem[],
-  radius = 1.12
+  radius = 1.18
 ): ArcLink[] {
   const byId = new Map(projects.map((p) => [p.id, p]));
   const seenPairs = new Set<string>();
@@ -592,15 +740,15 @@ export function buildArcData(
       const start = latLngToVector3(
         from.coordinates.lat,
         from.coordinates.lng,
-        radius * 1.006
+        radius * 1.01
       );
       const end = latLngToVector3(
         to.coordinates.lat,
         to.coordinates.lng,
-        radius * 1.006
+        radius * 1.01
       );
       const dist = start.distanceTo(end);
-      const lift = radius * (0.09 + Math.min(0.38, dist * 0.22));
+      const lift = radius * (0.08 + Math.min(0.36, dist * 0.2));
       const mid = start.clone().add(end).multiplyScalar(0.5);
       if (mid.lengthSq() < 1e-4) {
         mid.set(0, 1, 0);
@@ -613,10 +761,53 @@ export function buildArcData(
         fromId: from.id,
         toId: to.id,
         curve,
-        points: curve.getPoints(44),
+        points: curve.getPoints(48),
       });
     }
   }
 
   return arcs;
+}
+
+/**
+ * Generates golden-ivory light pulses gliding continuously along geodesic hub arcs.
+ */
+export function buildArcPulseData(
+  arcs: ArcLink[],
+  sparksPerArc = 2
+): ArcPulseParticleData {
+  const safeSparks = Math.max(1, sparksPerArc);
+  const count = arcs.length * safeSparks;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const progress = new Float32Array(count);
+  const arcIndices = new Uint16Array(count);
+  const speeds = new Float32Array(count);
+
+  const rng = mulberry32(314159);
+  for (let a = 0; a < arcs.length; a += 1) {
+    const arc = arcs[a];
+    for (let s = 0; s < safeSparks; s += 1) {
+      const idx = a * safeSparks + s;
+      const t = ((s / safeSparks) + rng() * 0.3) % 1;
+      const pt = arc.curve.getPoint(t);
+
+      positions[idx * 3] = pt.x;
+      positions[idx * 3 + 1] = pt.y;
+      positions[idx * 3 + 2] = pt.z;
+
+      const warmCore = rng() < 0.45;
+      colors[idx * 3] = warmCore ? 0.99 : 0.93;
+      colors[idx * 3 + 1] = warmCore ? 0.94 : 0.74;
+      colors[idx * 3 + 2] = warmCore ? 0.8 : 0.42;
+
+      sizes[idx] = warmCore ? 4.4 : 3.4;
+      progress[idx] = t;
+      arcIndices[idx] = a;
+      speeds[idx] = 0.16 + rng() * 0.12;
+    }
+  }
+
+  return { positions, colors, sizes, progress, arcIndices, speeds, count };
 }

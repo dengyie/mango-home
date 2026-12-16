@@ -1,20 +1,19 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   formatLatLng,
-  getProjectHub,
   getRegionHub,
   PROJECTS,
   REGION_HUBS,
+  type ProjectCategory,
   type ProjectItem,
   type RegionHub,
   type RegionHubId,
 } from "../data/projects";
 import { TopNav } from "../components/atlas/TopNav";
-import { InkScrollDecor } from "../components/atlas/InkScrollDecor";
+import { SumiInkBranch } from "../components/atlas/SumiInkBranch";
 import { LeftAtlasPanel } from "../components/atlas/LeftAtlasPanel";
 import { RegionWeatherCard } from "../components/atlas/RegionWeatherCard";
 import { AtlasControlDock } from "../components/atlas/AtlasControlDock";
-import { ProjectsMatrixSection } from "../components/atlas/ProjectsMatrixSection";
 import { AllProjectsDrawer } from "../components/atlas/AllProjectsDrawer";
 import { CommandPaletteModal } from "../components/atlas/CommandPaletteModal";
 import { ProjectDetailModal } from "../components/atlas/ProjectDetailModal";
@@ -26,6 +25,7 @@ const LivingAtlasScene = lazy(() => import("../components/globe/LivingAtlasScene
 export const HomePage: React.FC = () => {
   const telemetryRef = useRef<HTMLSpanElement | null>(null);
 
+  const [paperTone, setPaperTone] = useState<"rice" | "ivory">("rice");
   const [activeHubId, setActiveHubId] = useState<RegionHubId>("tokyo");
   const [hoveredHubId, setHoveredHubId] = useState<RegionHubId | null>(null);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -36,10 +36,11 @@ export const HomePage: React.FC = () => {
 
   const [autoRotate, setAutoRotate] = useState(true);
   const [showWeather, setShowWeather] = useState(true);
-  const [showConnections, setShowConnections] = useState(false);
+  const [showConnections, setShowConnections] = useState(true);
   const [showInkMist, setShowInkMist] = useState(true);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerCategory, setDrawerCategory] = useState<"All" | ProjectCategory>("All");
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
@@ -106,46 +107,52 @@ export const HomePage: React.FC = () => {
     setActiveProjectId(null);
     setHoveredHubId(null);
     setActiveHubId("tokyo");
-    flyToCoordinates(23, 108, true);
+    flyToCoordinates(24, 118, true);
   }, [flyToCoordinates]);
 
-  const handleJumpToProjects = useCallback(() => {
-    const el = document.getElementById("projects");
-    el?.scrollIntoView?.({ behavior: "smooth" });
+  const handleOpenCategory = useCallback((category: "All" | ProjectCategory) => {
+    setDrawerCategory(category);
+    setDrawerOpen(true);
   }, []);
 
   const handleTelemetryUpdate = useCallback(
-    (lat: number, lng: number, fps: number) => {
+    (lat: number, lng: number, fps: number, glLabel: string) => {
       if (!telemetryRef.current) return;
       const formatted = formatLatLng({ lat, lng });
       const parts = formatted.split("  ");
       const latStr = parts[0] ?? "0.0000° N";
       const lngStr = parts[1] ?? "0.0000° E";
-      telemetryRef.current.textContent = `LAT: ${latStr}  LNG: ${lngStr}  //  ${fps} FPS  WEBGL`;
+      telemetryRef.current.textContent = `LAT: ${latStr}  LNG: ${lngStr}  //  ${fps} FPS  ${glLabel}`;
     },
     []
   );
 
   return (
-    <div className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)]">
-      {/* Subtle Watercolor Twig & Ginkgo Archival Ornament */}
-      <InkScrollDecor />
+    <div
+      data-paper-tone={paperTone}
+      className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)] xl:h-screen xl:overflow-hidden"
+    >
+      {/* Living Calligraphic Top-Right Sumi-e Branch & Drifting Ginkgo Leaves */}
+      <SumiInkBranch />
 
-      {/* ── FIRST FOLD: 100vh Living Particle Atlas Exhibition Stage ── */}
+      {/* ── PHASE 1 FIRST FOLD: 100vh Living Particle Atlas Exhibition Stage ── */}
       <section
         data-living-stage
         aria-label="Living Particle Atlas Showcase"
         className="relative flex min-h-screen flex-col justify-between xl:h-screen xl:overflow-hidden"
       >
         <TopNav
+          paperTone={paperTone}
+          onTogglePaperTone={() =>
+            setPaperTone((prev) => (prev === "rice" ? "ivory" : "rice"))
+          }
           onResetAtlas={handleResetAtlas}
-          onJumpToProjects={handleJumpToProjects}
-          onOpenDrawer={() => setDrawerOpen(true)}
+          onOpenCategory={handleOpenCategory}
           onOpenAbout={() => setAboutOpen(true)}
           onOpenCommandPalette={() => setCmdkOpen(true)}
         />
 
-        {/* Primary Stage: Full-Bleed Lazy Sumi-e WebGL Earth Canvas */}
+        {/* Primary Stage: Full-Bleed Lazy Sculptural Sumi-e WebGL Earth Canvas */}
         <div className="relative mx-auto flex w-full max-w-[1520px] flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-8 lg:px-10 xl:block">
           <div className="order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] xl:absolute xl:inset-0 xl:order-none xl:h-full">
             <Suspense
@@ -183,11 +190,12 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[18%] xl:right-10 xl:z-20">
+          {/* Positioned cleanly below the animated top-right Sumi-e ink branch */}
+          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[36%] xl:right-10 xl:z-20">
             <RegionWeatherCard
               hub={displayHub}
               onSelectProject={handleSelectProject}
-              onOpenArchive={() => setDrawerOpen(true)}
+              onOpenArchive={() => handleOpenCategory("All")}
             />
           </div>
         </div>
@@ -201,24 +209,15 @@ export const HomePage: React.FC = () => {
           onToggleWeather={() => setShowWeather((v) => !v)}
           onToggleConnections={() => setShowConnections((v) => !v)}
           onToggleInkMist={() => setShowInkMist((v) => !v)}
-          onExploreAll={() => setDrawerOpen(true)}
+          onExploreAll={() => handleOpenCategory("All")}
           onResetAtlas={handleResetAtlas}
           telemetryRef={telemetryRef}
         />
       </section>
 
-      {/* ── BELOW-THE-FOLD: Clean Scrollable Project Matrix ── */}
-      <ProjectsMatrixSection
-        onLocateAndInspect={(proj) => {
-          const hub = getProjectHub(proj);
-          setActiveHubId(hub.id);
-          handleSelectProject(proj);
-          window.scrollTo?.({ top: 0, behavior: "smooth" });
-        }}
-      />
-
       <AllProjectsDrawer
         open={drawerOpen}
+        initialCategory={drawerCategory}
         onClose={() => setDrawerOpen(false)}
         onLocateProject={(proj) => {
           setActiveHubId(proj.regionHub);

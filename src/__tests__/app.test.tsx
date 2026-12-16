@@ -3,6 +3,9 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { HomePage } from "../pages/HomePage";
 import {
+  buildArcData,
+  buildArcPulseData,
+  buildCalligraphyCurveLines,
   buildInkCalligraphySplashes,
   buildInkCloudMistParticles,
   buildInkLandParticles,
@@ -11,11 +14,10 @@ import {
   computeTargetRotation,
   latLngToVector3,
 } from "../components/globe/globeGeo";
-import { buildGoldenSpiritParticles } from "../components/globe/goldenSpirit";
 import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
 
-describe("Living Particle Atlas Sumi-e theme & homepage flows", () => {
-  it("keeps Earth sumi-e particles strictly monochrome/ivory while generating warm golden spirit wisps", () => {
+describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
+  it("keeps Earth sumi-e particles strictly monochrome/ivory while generating bounded calligraphy curves and arc pulses", () => {
     const shanghai = { lat: 31.2304, lng: 121.4737 };
     const vec = latLngToVector3(shanghai.lat, shanghai.lng, 1);
     const { rotX, rotY } = computeTargetRotation(shanghai.lat, shanghai.lng);
@@ -24,47 +26,56 @@ describe("Living Particle Atlas Sumi-e theme & homepage flows", () => {
     expect(aligned.y).toBeCloseTo(0, 4);
     expect(aligned.z).toBeCloseTo(1, 4);
 
-    // Pure monochrome Sumi-e Earth check: wash, grain & splash remain B&W/ivory
-    const wash = buildSumiWashParticles(500, 1.12);
+    const wash = buildSumiWashParticles(500, 1.18);
     expect(wash.count).toBe(500);
     for (let i = 0; i < wash.count; i += 1) {
       expect(Math.abs(wash.colors[i * 3] - wash.colors[i * 3 + 2])).toBeLessThan(0.02);
     }
 
-    const land = buildInkLandParticles(1500, 1.12);
+    const land = buildInkLandParticles(1500, 1.18);
     expect(land.count).toBe(1500);
     for (let i = 0; i < land.count; i += 1) {
       expect(Math.abs(land.colors[i * 3] - land.colors[i * 3 + 2])).toBeLessThan(0.08);
     }
 
-    const splash = buildInkCalligraphySplashes(400, 1.12);
+    const radius = 1.18;
+    const splash = buildInkCalligraphySplashes(400, radius);
     expect(splash.count).toBe(400);
+    expect(splash.tangents.length).toBe(400 * 3);
+    for (let i = 0; i < splash.count; i += 1) {
+      const d = Math.hypot(
+        splash.positions[i * 3],
+        splash.positions[i * 3 + 1],
+        splash.positions[i * 3 + 2]
+      );
+      expect(d).toBeLessThan(radius * 1.65);
+    }
 
-    const mist = buildInkCloudMistParticles(400, 1.12);
+    const curveLines = buildCalligraphyCurveLines(radius);
+    expect(curveLines.length).toBe(5);
+    expect(curveLines[0].length).toBeGreaterThan(20);
+
+    const mist = buildInkCloudMistParticles(400, radius);
     expect(mist.count).toBe(400);
 
-    const weather = buildWeatherParticles(300, 1.12);
+    const weather = buildWeatherParticles(300, radius);
     expect(weather.count).toBe(300);
 
-    // Autonomous golden spirit particles ready for Phase 2 cat morphing
-    const spirit = buildGoldenSpiritParticles(600);
-    expect(spirit.count).toBe(600);
-    let hasWarmGold = false;
-    for (let i = 0; i < spirit.count; i += 1) {
-      if (spirit.colors[i * 3] - spirit.colors[i * 3 + 2] > 0.3) {
-        hasWarmGold = true;
-        break;
-      }
-    }
-    expect(hasWarmGold).toBe(true);
+    const arcs = buildArcData(PROJECTS, radius);
+    expect(arcs.length).toBeGreaterThan(0);
+    const pulses = buildArcPulseData(arcs, 2);
+    expect(pulses.count).toBe(arcs.length * 2);
   });
 
-  it("renders first fold Overview, Core Services, Region Weather, Control Dock, and below-fold Matrix", async () => {
+  it("renders pure first-fold stage with animated top-right branch, Overview, Core Services, Weather, and Dock (no below-fold matrix)", async () => {
     render(<HomePage />);
 
     expect(screen.getByText("MANGO")).toBeInTheDocument();
     expect(screen.getByText("LIVING")).toBeInTheDocument();
     expect(screen.getByText("PARTICLE ATLAS.")).toBeInTheDocument();
+
+    expect(document.querySelector("[data-sumi-ink-branch]")).toBeTruthy();
+    expect(document.querySelectorAll("[data-matrix-card]").length).toBe(0);
 
     const overview = document.querySelector("[data-overview-card]") as HTMLElement;
     expect(overview).toBeTruthy();
@@ -78,35 +89,41 @@ describe("Living Particle Atlas Sumi-e theme & homepage flows", () => {
     }
 
     expect(document.querySelector("[data-region-weather-card]")).toBeTruthy();
-    expect(document.querySelectorAll("[data-matrix-card]").length).toBe(PROJECTS.length);
 
     await waitFor(() => {
       expect(document.querySelector("[data-living-scene]")).toBeTruthy();
     });
   });
 
-  it("toggles dock particle layers cleanly and supports Ctrl+K Command Palette & Detail Modal", async () => {
+  it("toggles SegmentedControl rotation mode, default-on connections, ambiance, and Ctrl+K palette", async () => {
     render(<HomePage />);
 
     const weatherBtn = document.querySelector("[data-toggle-weather]") as HTMLElement;
     const connBtn = document.querySelector("[data-toggle-connections]") as HTMLElement;
     const mistBtn = document.querySelector("[data-toggle-inkmist]") as HTMLElement;
+    const autoBtn = document.querySelector('[data-toggle-autorotate="auto"]') as HTMLElement;
     const manualBtn = document.querySelector('[data-toggle-autorotate="manual"]') as HTMLElement;
+    const ambianceBtn = document.querySelector("[data-toggle-ambiance]") as HTMLElement;
 
     expect(weatherBtn).toHaveAttribute("aria-pressed", "true");
+    expect(connBtn).toHaveAttribute("aria-pressed", "true");
     expect(mistBtn).toHaveAttribute("aria-pressed", "true");
-    expect(connBtn).toHaveAttribute("aria-pressed", "false");
-    expect(manualBtn).toHaveAttribute("aria-pressed", "false");
+    expect(autoBtn).toHaveAttribute("aria-checked", "true");
+    expect(manualBtn).toHaveAttribute("aria-checked", "false");
+    expect(ambianceBtn).toHaveAttribute("aria-pressed", "false");
 
     fireEvent.click(weatherBtn);
     fireEvent.click(connBtn);
     fireEvent.click(mistBtn);
     fireEvent.click(manualBtn);
+    fireEvent.click(ambianceBtn);
 
     expect(weatherBtn).toHaveAttribute("aria-pressed", "false");
-    expect(connBtn).toHaveAttribute("aria-pressed", "true");
+    expect(connBtn).toHaveAttribute("aria-pressed", "false");
     expect(mistBtn).toHaveAttribute("aria-pressed", "false");
+    expect(manualBtn).toHaveAttribute("aria-checked", "true");
     expect(manualBtn).toHaveAttribute("aria-pressed", "true");
+    expect(ambianceBtn).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const palette = document.querySelector("[data-command-palette]") as HTMLElement;
@@ -133,18 +150,29 @@ describe("Living Particle Atlas Sumi-e theme & homepage flows", () => {
     });
   });
 
-  it("opens All Projects Drawer with Category/Region filters and About modal", async () => {
+  it("opens All Projects Drawer with TopNav category sync and About modal", async () => {
     render(<HomePage />);
 
-    fireEvent.click(document.querySelector("[data-explore-all]") as HTMLElement);
+    // TopNav SERVICES button should open drawer pre-filtered to AI & API
+    fireEvent.click(document.querySelector('[data-nav-item="services"]') as HTMLElement);
     const drawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
     expect(drawer).toBeTruthy();
-    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(5);
 
     fireEvent.click(drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement);
     expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(2);
 
     fireEvent.click(within(drawer).getByLabelText("Close archive drawer"));
+    await waitFor(() => {
+      expect(document.querySelector("[data-all-projects-drawer]")).toBeNull();
+    });
+
+    // TopNav PROJECTS button resets drawer category to All
+    fireEvent.click(document.querySelector('[data-nav-item="projects"]') as HTMLElement);
+    const allDrawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
+    expect(allDrawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
+
+    fireEvent.click(within(allDrawer).getByLabelText("Close archive drawer"));
     await waitFor(() => {
       expect(document.querySelector("[data-all-projects-drawer]")).toBeNull();
     });

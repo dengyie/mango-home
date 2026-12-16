@@ -31,8 +31,8 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
   const barHeights = [34, 52, 42, 76, 58, 86, 46, 70, 62];
 
   return (
-    <aside className="relative z-20 flex w-full flex-col gap-3.5 xl:w-[292px] xl:shrink-0">
-      {/* Editorial Header */}
+    <aside className="relative z-20 flex w-full flex-col gap-3 xl:w-[320px] xl:shrink-0">
+      {/* Editorial Header: Single-Line Italic Serif Parity */}
       <section className="space-y-1.5 pt-1">
         <div className="font-atlas-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--atlas-ink-3)]">
           <span
@@ -42,16 +42,16 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
           <span>LIVE PARTICLE ATLAS · {PROJECTS.length} DEPLOYMENTS</span>
         </div>
 
-        <h1 className="text-[32px] leading-[1.02] tracking-tight text-[var(--atlas-ink)] sm:text-[36px]">
-          <span className="font-display-sans block font-bold tracking-[-0.03em]">
+        <h1 className="leading-[1.02] tracking-tight text-[var(--atlas-ink)]">
+          <span className="font-display-sans block text-[38px] font-bold leading-[0.94] tracking-[-0.035em] sm:text-[42px]">
             LIVING
           </span>
-          <span className="font-editorial-serif block italic font-normal">
+          <span className="font-editorial-serif block whitespace-nowrap text-[31px] italic font-normal leading-[1.08] sm:text-[36px]">
             PARTICLE ATLAS.
           </span>
         </h1>
 
-        <p className="max-w-[270px] text-xs leading-relaxed text-[var(--atlas-ink-2)]">
+        <p className="max-w-[276px] text-xs leading-relaxed text-[var(--atlas-ink-2)]">
           A living map of personal projects, AI gateways, and distributed systems —
           rendered in monochrome sumi-e ink particles.
         </p>
@@ -61,7 +61,7 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
       <section
         data-overview-card
         aria-label="Global Overview"
-        className="atlas-card rounded-2xl p-4"
+        className="atlas-card w-full rounded-2xl p-4 xl:max-w-[278px]"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-atlas-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink-2)]">
@@ -104,7 +104,7 @@ export const LeftAtlasPanel: React.FC<LeftAtlasPanelProps> = ({
       <section
         data-core-services-card
         aria-label="Core Services"
-        className="atlas-card rounded-2xl p-4"
+        className="atlas-card w-full rounded-2xl p-4 xl:max-w-[278px]"
       >
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="font-atlas-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink-2)]">
