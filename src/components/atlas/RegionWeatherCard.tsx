@@ -1,211 +1,473 @@
-import React from "react";
-import { getHubProjects, type ProjectItem, type RegionHub } from "../../data/projects";
+// 已查 awesome-ui v3.19.0 registry 无对应组件（水墨微景天气与项目特征画卷卡片专属组件），图标复用 UiIcon (#0)。
+import React, { useEffect, useMemo, useRef } from "react";
+import {
+  getHubProjects,
+  type ProjectItem,
+  type RegionHub,
+  type WeatherKind,
+} from "../../data/projects";
+import type { VisitorWeatherData } from "../../lib/visitorWeather";
 import { UiIcon } from "../awesome-ui/UiIcon";
+import {
+  bakeStaticSceneCanvas,
+  getProjectArtKind,
+  paintAnimatedSceneOverlay,
+  type SumiCardSceneSpec,
+} from "./sumiScenePainter";
 
 export interface RegionWeatherCardProps {
-  hub: RegionHub;
+  visitorWeather: VisitorWeatherData;
+  activeHub: RegionHub | null;
+  activeProject: ProjectItem | null;
   onSelectProject: (project: ProjectItem) => void;
+  onResetToVisitorWeather: () => void;
   onOpenArchive: () => void;
 }
 
-const LandmarkSilhouette: React.FC<{ landmark: RegionHub["landmark"] }> = ({
-  landmark,
-}) => {
-  if (landmark === "tokyo") {
+const InkWeatherGlyph: React.FC<{ kind: WeatherKind }> = ({ kind }) => {
+  if (kind === "breeze") {
     return (
-      <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
-        {/* Soft misty sumi skyline wash */}
+      <svg viewBox="0 0 22 22" className="h-5 w-5 text-[var(--atlas-ink-2)]" aria-hidden="true">
+        <circle cx="11" cy="11" r="4" fill="none" stroke="currentColor" strokeWidth="1.4" />
         <path
-          d="M4 70 L4 54 L14 54 L14 70 M18 70 L18 46 L26 46 L26 70 M54 70 L54 50 L62 50 L62 70"
-          fill="var(--atlas-ink-3)"
-          opacity="0.16"
-        />
-        {/* Tokyo Tower lattice & spire */}
-        <g stroke="var(--atlas-ink)" strokeLinecap="round" fill="none" opacity="0.62">
-          <path d="M40 8 V20" strokeWidth="1.2" />
-          <path d="M35 28 L40 16 L45 28" strokeWidth="1.15" />
-          <path d="M26 70 C33 52, 36 38, 37 22" strokeWidth="1.3" />
-          <path d="M54 70 C47 52, 44 38, 43 22" strokeWidth="1.3" />
-          <path d="M31 54 H49 M34 42 H46 M35 32 H45" strokeWidth="1.1" />
-          <path d="M29 66 L50 54 M51 66 L30 54 M34 52 L45 42 M46 52 L35 42" strokeWidth="0.75" opacity="0.7" />
-        </g>
-        {/* Delicate blush sakura twig & floating petals */}
-        <path
-          d="M84 44 C72 48, 62 54, 48 56"
-          fill="none"
-          stroke="var(--atlas-ink-2)"
-          strokeWidth="1.1"
+          d="M11 3 V5.2 M11 16.8 V19 M3 11 H5.2 M16.8 11 H19 M5.4 5.4 L7 7 M15 15 L16.6 16.6 M16.6 5.4 L15 7 M7 15 L5.4 16.6"
+          stroke="currentColor"
+          strokeWidth="1.25"
           strokeLinecap="round"
-          opacity="0.55"
         />
-        <g fill="var(--atlas-sakura)" opacity="0.78">
-          <circle cx="52" cy="54" r="3" />
-          <circle cx="62" cy="49" r="3.4" />
-          <circle cx="71" cy="52" r="2.8" />
-          <circle cx="77" cy="44" r="2.5" />
-          <circle cx="44" cy="60" r="1.9" fill="var(--atlas-sakura-soft)" />
-          <circle cx="66" cy="59" r="1.7" />
-        </g>
-        <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
       </svg>
     );
   }
-
-  if (landmark === "shanghai") {
+  if (kind === "rain") {
     return (
-      <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
+      <svg viewBox="0 0 22 22" className="h-5 w-5 text-[var(--atlas-ink-2)]" aria-hidden="true">
         <path
-          d="M6 70 V48 H18 V70 M54 70 V34 L64 26 V70 M68 70 V42 H78 V70"
-          fill="var(--atlas-ink-3)"
-          opacity="0.18"
+          d="M6.5 13.5 H16 a3 3 0 0 0 .3-6 A4.2 4.2 0 0 0 8.2 6.4 3.4 3.4 0 0 0 6.5 13.5 Z"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.35"
+          strokeLinejoin="round"
         />
-        <g stroke="var(--atlas-ink)" fill="none" strokeLinecap="round" opacity="0.68">
-          <path d="M34 8 V20 M27 70 L32 22 M41 70 L36 22" strokeWidth="1.25" />
-          <circle cx="34" cy="28" r="4.5" strokeWidth="1.2" fill="var(--atlas-surface-solid)" />
-          <circle cx="34" cy="47" r="6.8" strokeWidth="1.25" fill="var(--atlas-surface-solid)" />
-          <path d="M22 70 L30 53 M46 70 L38 53" strokeWidth="1.1" />
-        </g>
-        <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
+        <path
+          d="M8.5 15.8 L7.4 18.6 M12 15.8 L10.9 18.6 M15.5 15.8 L14.4 18.6"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
       </svg>
     );
   }
-
-  if (landmark === "singapore") {
+  if (kind === "mist") {
     return (
-      <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
-        {/* Marina Bay Sands + Supertrees mist */}
-        <g stroke="var(--atlas-ink)" fill="none" strokeLinecap="round" opacity="0.65">
-          <path d="M16 32 Q 40 28 66 25 L68 29 Q 42 32 14 35 Z" strokeWidth="1.15" />
-          <path d="M22 70 L24 34 M38 70 L39 31 M54 70 L53 28 M29 70 L30 33 M45 70 L45 30 M60 70 L58 27" strokeWidth="1.15" />
-          <path d="M74 70 V44 M68 44 H80" strokeWidth="1.1" opacity="0.7" />
-        </g>
-        <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
+      <svg viewBox="0 0 22 22" className="h-5 w-5 text-[var(--atlas-ink-2)]" aria-hidden="true">
+        <path
+          d="M4 8.5 H16 M6 12 H19 M4.5 15.5 H15.5"
+          stroke="currentColor"
+          strokeWidth="1.35"
+          strokeLinecap="round"
+        />
       </svg>
     );
   }
-
-  if (landmark === "hong-kong") {
-    return (
-      <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
-        <path d="M4 70 Q 22 44, 48 56 T 84 62 V70 Z" fill="var(--atlas-ink-3)" opacity="0.14" />
-        <g stroke="var(--atlas-ink)" fill="none" strokeLinecap="round" opacity="0.68">
-          <path d="M42 12 V70 M32 70 V28 L42 18 L52 28 V70" strokeWidth="1.2" />
-          <path d="M32 46 L52 30 M32 30 L52 46 M32 62 L52 46" strokeWidth="0.95" opacity="0.75" />
-          <path d="M18 70 V38 H28 V70 M58 70 V34 H68 V70" strokeWidth="1.05" opacity="0.55" />
-        </g>
-        <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
-      </svg>
-    );
-  }
-
-  if (landmark === "frankfurt") {
-    return (
-      <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
-        <g stroke="var(--atlas-ink)" fill="none" strokeLinecap="round" opacity="0.65">
-          <path d="M22 70 V34 H32 V70 M36 70 V20 L46 12 V70 M52 70 V26 H62 V70" strokeWidth="1.15" />
-          <path d="M46 6 V12 M36 32 H46 M36 46 H46 M52 42 H62" strokeWidth="0.95" opacity="0.7" />
-        </g>
-        <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
-      </svg>
-    );
-  }
-
-  // us-west: Golden Gate suspension towers & mist
   return (
-    <svg viewBox="0 0 88 76" className="h-16 w-20 shrink-0" aria-hidden="true">
-      <g stroke="var(--atlas-ink)" fill="none" strokeLinecap="round" opacity="0.66">
-        <path d="M24 22 V70 M60 22 V70" strokeWidth="1.35" />
-        <path d="M6 52 C14 48, 20 36, 24 22 C36 48, 48 48, 60 22 C65 36, 72 48, 82 52" strokeWidth="1.15" />
-        <path d="M4 54 H84" strokeWidth="1.2" />
-        <path d="M36 42 V54 M42 44 V54 M48 42 V54 M16 42 V54 M70 42 V54" strokeWidth="0.8" opacity="0.6" />
-      </g>
-      <path d="M4 70 H84" stroke="var(--atlas-ink)" strokeWidth="1" opacity="0.35" />
+    <svg viewBox="0 0 22 22" className="h-5 w-5 text-[var(--atlas-ink-2)]" aria-hidden="true">
+      <path
+        d="M6.5 15 H16 a3.2 3.2 0 0 0 .4-6.3 A4.4 4.4 0 0 0 8.1 7.2 3.6 3.6 0 0 0 6.5 15 Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 };
 
 export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
-  hub,
+  visitorWeather,
+  activeHub,
+  activeProject,
   onSelectProject,
+  onResetToVisitorWeather,
   onOpenArchive,
 }) => {
-  const hubProjects = getHubProjects(hub.id);
-  const topProjects = hubProjects.slice(0, 2);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const mode: "project" | "hub" | "visitor" = activeProject
+    ? "project"
+    : activeHub
+      ? "hub"
+      : "visitor";
+
+  const sceneSpec: SumiCardSceneSpec = useMemo(() => {
+    if (activeProject) {
+      return {
+        mode: "project",
+        artKind: getProjectArtKind(activeProject.id),
+        pinColor: activeProject.pinColor,
+      };
+    }
+    if (activeHub) {
+      return {
+        mode: "hub",
+        landmark: activeHub.landmark,
+        weatherKind: activeHub.weatherKind,
+      };
+    }
+    return {
+      mode: "visitor",
+      landmark: visitorWeather.landmark,
+      weatherKind: visitorWeather.weatherKind,
+    };
+  }, [activeProject, activeHub, visitorWeather]);
+
+  useEffect(() => {
+    const card = cardRef.current;
+    const canvas = canvasRef.current;
+    if (!card || !canvas) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let cssW = Math.max(220, card.clientWidth || 254);
+    let cssH = Math.max(140, card.clientHeight || 168);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
+
+    const resizeCanvas = () => {
+      const nextW = Math.max(220, card.clientWidth || 254);
+      const nextH = Math.max(140, card.clientHeight || 168);
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (Math.abs(nextW - cssW) < 2 && Math.abs(nextH - cssH) < 2 && nextDpr === dpr) {
+        return;
+      }
+      cssW = nextW;
+      cssH = nextH;
+      dpr = nextDpr;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      bakedBg = bakeStaticSceneCanvas(sceneSpec, cssW, cssH, dpr);
+    };
+
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+
+    let inView = true;
+    let docVisible =
+      typeof document === "undefined" ? true : document.visibilityState !== "hidden";
+    let rafId = 0;
+    let disposed = false;
+    let clockTime = 0;
+    let lastDrawMs = 0;
+    let prevMs: number | null = null;
+
+    const drawFrame = (timeSec: number) => {
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+      ctx.drawImage(bakedBg, 0, 0, cssW, cssH);
+      if (!reducedMotion) {
+        paintAnimatedSceneOverlay(ctx, sceneSpec, cssW, cssH, timeSec);
+      }
+      ctx.restore();
+    };
+
+    const tick = (nowMs: number) => {
+      rafId = 0;
+      if (disposed || !inView || !docVisible) return;
+
+      if (nowMs - lastDrawMs >= 32) {
+        lastDrawMs = nowMs;
+        const dt =
+          prevMs === null
+            ? 0.032
+            : Math.min(0.08, Math.max(0.001, (nowMs - prevMs) / 1000));
+        prevMs = nowMs;
+        clockTime += dt;
+        drawFrame(clockTime);
+      }
+
+      if (!reducedMotion) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const startLoop = () => {
+      if (disposed || rafId || !inView || !docVisible) return;
+      drawFrame(clockTime);
+      if (reducedMotion) return;
+      prevMs = null;
+      rafId = requestAnimationFrame(tick);
+    };
+
+    startLoop();
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (disposed) return;
+            resizeCanvas();
+            drawFrame(clockTime);
+          })
+        : null;
+    resizeObserver?.observe(card);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              inView = entries.some((e) => e.isIntersecting);
+              if (inView) startLoop();
+            },
+            { threshold: 0.05 }
+          )
+        : null;
+    intersectionObserver?.observe(card);
+
+    const onVisChange = () => {
+      docVisible = document.visibilityState !== "hidden";
+      if (docVisible) startLoop();
+      else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+
+    return () => {
+      disposed = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
+      document.removeEventListener("visibilitychange", onVisChange);
+    };
+  }, [sceneSpec]);
+
+  const hubProjects = activeHub ? getHubProjects(activeHub.id).slice(0, 2) : [];
+
+  const displayCity = activeHub ? activeHub.name : visitorWeather.city;
+  const displayTemp = activeHub ? activeHub.tempC : visitorWeather.tempC;
+  const displayHigh = activeHub ? activeHub.highC : visitorWeather.highC;
+  const displayLow = activeHub ? activeHub.lowC : visitorWeather.lowC;
+  const displayWeatherKind = activeHub ? activeHub.weatherKind : visitorWeather.weatherKind;
+  const displayWeatherLabel = activeHub
+    ? activeHub.weatherLabel
+    : `${visitorWeather.weatherLabel} · ${visitorWeather.weatherLabelZh}`;
 
   return (
     <aside
+      ref={cardRef}
       data-region-weather-card
-      aria-label="Active Region Climate & Deployments"
-      className="atlas-card relative z-20 w-full rounded-2xl p-4 xl:w-[244px]"
+      data-card-mode={mode}
+      aria-label="Sumi-e Climate & Project Feature Card"
+      className="atlas-card relative z-20 w-full overflow-hidden rounded-2xl p-4 xl:w-[254px]"
     >
-      {/* Header Row */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="font-atlas-mono flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink)]">
-          <span
-            aria-hidden="true"
-            className="h-2 w-2 rounded-full"
-            style={{
-              backgroundColor:
-                hub.pinColor === "cobalt"
-                  ? "var(--atlas-cobalt)"
-                  : "var(--atlas-vermilion)",
-            }}
-          />
-          <span>{hub.name}</span>
-        </div>
+      {/* Full-Bleed Animated Sumi-e Miniature Painting Canvas */}
+      <canvas
+        ref={canvasRef}
+        data-sumi-card-canvas
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      />
 
-        <button
-          type="button"
-          onClick={onOpenArchive}
-          aria-label="Inspect region archive"
-          className="font-atlas-mono text-xs text-[var(--atlas-ink-2)] transition-colors hover:text-[var(--atlas-ink)]"
-        >
-          ↗
-        </button>
-      </div>
+      {/* Soft Left-to-Right Warm Paper Scrim preserving text contrast without obscuring artwork */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[var(--atlas-surface-solid)]/88 via-[var(--atlas-surface-solid)]/52 to-transparent"
+      />
 
-      {/* Weather + Sumi Ink-Wash City Miniature */}
-      <div className="mt-2.5 flex items-end justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <UiIcon
-              name={hub.weatherKind === "rain" ? "activity" : "globe"}
-              size={15}
-              className="text-[var(--atlas-ink-2)]"
-            />
-            <span className="font-display-sans text-2xl font-medium tracking-tight text-[var(--atlas-ink)]">
-              {hub.tempC}°C
-            </span>
-          </div>
-          <p className="mt-0.5 text-[11px] font-medium text-[var(--atlas-ink-2)]">
-            {hub.weatherLabel}
-          </p>
-          <p className="font-atlas-mono mt-0.5 text-[9.5px] text-[var(--atlas-ink-3)]">
-            H: {hub.highC}°C  L: {hub.lowC}°C
-          </p>
-        </div>
+      {/* Foreground Typographic Layer */}
+      <div className="relative z-10">
+        {mode === "project" && activeProject ? (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-atlas-mono flex min-w-0 items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink)]">
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      activeProject.pinColor === "cobalt"
+                        ? "var(--atlas-cobalt)"
+                        : activeProject.pinColor === "gold"
+                          ? "var(--atlas-amber)"
+                          : "var(--atlas-vermilion)",
+                  }}
+                />
+                <span className="truncate">
+                  NO.{activeProject.index} · {activeProject.category}
+                </span>
+              </div>
 
-        <LandmarkSilhouette landmark={hub.landmark} />
-      </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  data-reset-weather
+                  onClick={onResetToVisitorWeather}
+                  aria-label="Return to local weather"
+                  title="返回实时天气"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/80 text-[10px] text-[var(--atlas-ink-2)] transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
+                >
+                  ↺
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectProject(activeProject)}
+                  aria-label="Open project details"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full text-xs text-[var(--atlas-ink-2)] transition-colors hover:text-[var(--atlas-ink)]"
+                >
+                  ↗
+                </button>
+              </div>
+            </div>
 
-      {/* Local Deployments Shortcut */}
-      {topProjects.length > 0 && (
-        <div className="mt-3 space-y-1 border-t border-[var(--atlas-line)] pt-2.5">
-          {topProjects.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onSelectProject(p)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left text-[11px] text-[var(--atlas-ink-2)] transition-colors hover:bg-[var(--atlas-bg)] hover:text-[var(--atlas-ink)]"
-            >
-              <span className="truncate font-medium">{p.name}</span>
-              <span className="font-atlas-mono shrink-0 text-[9.5px] text-[var(--atlas-ink-3)]">
-                {p.category}
+            <div className="mt-2.5 min-h-[108px] max-w-[162px]">
+              <h3 className="font-display-sans text-[15px] font-semibold leading-snug tracking-tight text-[var(--atlas-ink)]">
+                {activeProject.name}
+              </h3>
+              <p className="font-atlas-mono mt-0.5 truncate text-[9.5px] uppercase tracking-wider text-[var(--atlas-ink-3)]">
+                {activeProject.region}
+              </p>
+              <p className="mt-2 text-[11px] font-medium leading-snug text-[var(--atlas-ink-2)]">
+                {activeProject.metricLine}
+              </p>
+
+              <div className="mt-2.5 flex flex-wrap gap-1">
+                {activeProject.tags.slice(0, 2).map((tag) => (
+                  <span
+                    key={tag}
+                    className="font-atlas-mono rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/85 px-1.5 py-0.5 text-[9px] text-[var(--atlas-ink-2)]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-2 flex items-center justify-between border-t border-[var(--atlas-line)] pt-2">
+              <span className="font-atlas-mono text-[9.5px] text-[var(--atlas-ink-3)]">
+                {activeProject.statusLabel}
               </span>
-            </button>
-          ))}
-        </div>
-      )}
+              <button
+                type="button"
+                onClick={() => onSelectProject(activeProject)}
+                className="font-atlas-mono inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--atlas-ink)] hover:opacity-75"
+              >
+                <span>查看详情</span>
+                <span>↗</span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-atlas-mono flex min-w-0 items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--atlas-ink)]">
+                {activeHub ? (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        activeHub.pinColor === "cobalt"
+                          ? "var(--atlas-cobalt)"
+                          : "var(--atlas-vermilion)",
+                    }}
+                  />
+                ) : (
+                  <svg
+                    viewBox="0 0 16 16"
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--atlas-ink)]"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M8 14.2 C8 14.2, 12.5 9.8, 12.5 6.4 A4.5 4.5 0 1 0 3.5 6.4 C3.5 9.8, 8 14.2, 8 14.2 Z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.35"
+                    />
+                    <circle cx="8" cy="6.4" r="1.4" fill="currentColor" />
+                  </svg>
+                )}
+                <span className="truncate">{displayCity}</span>
+                {mode === "visitor" && visitorWeather.isLive && (
+                  <span className="font-atlas-mono rounded border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/80 px-1 py-px text-[8px] font-medium tracking-wider text-[var(--atlas-ink-3)]">
+                    LIVE
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                {mode === "hub" && (
+                  <button
+                    type="button"
+                    data-reset-weather
+                    onClick={onResetToVisitorWeather}
+                    aria-label="Return to local weather"
+                    title="返回本地天气"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)]/80 text-[10px] text-[var(--atlas-ink-2)] transition-colors hover:border-[var(--atlas-ink)] hover:text-[var(--atlas-ink)]"
+                  >
+                    ↺
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenArchive}
+                  aria-label="Inspect region archive"
+                  className="font-atlas-mono inline-flex h-5 w-5 items-center justify-center text-xs text-[var(--atlas-ink-2)] transition-colors hover:text-[var(--atlas-ink)]"
+                >
+                  ↗
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 min-h-[104px] max-w-[148px]">
+              <div className="flex items-center gap-1.5">
+                <InkWeatherGlyph kind={displayWeatherKind} />
+                <span className="font-display-sans text-[28px] font-medium leading-none tracking-tight text-[var(--atlas-ink)]">
+                  {displayTemp}°C
+                </span>
+              </div>
+              <p className="mt-1.5 text-[11px] font-medium text-[var(--atlas-ink-2)]">
+                {displayWeatherLabel}
+              </p>
+              <p className="font-atlas-mono mt-0.5 text-[9.5px] text-[var(--atlas-ink-3)]">
+                H: {displayHigh}°C  L: {displayLow}°C
+              </p>
+              {mode === "visitor" && visitorWeather.isLive && (
+                <p className="font-atlas-mono mt-2 text-[8.5px] uppercase tracking-wider text-[var(--atlas-ink-3)]">
+                  HUM {visitorWeather.humidity}% · WIND {visitorWeather.windKmh} KM/H
+                </p>
+              )}
+            </div>
+
+            {mode === "hub" && hubProjects.length > 0 && (
+              <div className="mt-2 space-y-1 border-t border-[var(--atlas-line)] pt-2">
+                {hubProjects.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => onSelectProject(p)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-left text-[11px] text-[var(--atlas-ink-2)] transition-colors hover:bg-[var(--atlas-surface-solid)]/80 hover:text-[var(--atlas-ink)]"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <UiIcon name="layers" size={11} className="shrink-0 text-[var(--atlas-ink-3)]" />
+                      <span className="truncate font-medium">{p.name}</span>
+                    </span>
+                    <span className="font-atlas-mono shrink-0 text-[9px] text-[var(--atlas-ink-3)]">
+                      {p.category}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </aside>
   );
 };

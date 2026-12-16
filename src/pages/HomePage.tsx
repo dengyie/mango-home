@@ -9,6 +9,11 @@ import {
   type RegionHub,
   type RegionHubId,
 } from "../data/projects";
+import {
+  DEFAULT_VISITOR_WEATHER,
+  fetchVisitorWeather,
+  type VisitorWeatherData,
+} from "../lib/visitorWeather";
 import { TopNav } from "../components/atlas/TopNav";
 import { SumiInkBranch } from "../components/atlas/SumiInkBranch";
 import { LeftAtlasPanel } from "../components/atlas/LeftAtlasPanel";
@@ -26,9 +31,13 @@ export const HomePage: React.FC = () => {
   const telemetryRef = useRef<HTMLSpanElement | null>(null);
 
   const [paperTone, setPaperTone] = useState<"rice" | "ivory">("rice");
-  const [activeHubId, setActiveHubId] = useState<RegionHubId>("tokyo");
+  const [visitorWeather, setVisitorWeather] = useState<VisitorWeatherData>(
+    DEFAULT_VISITOR_WEATHER
+  );
+  const [userHubId, setUserHubId] = useState<RegionHubId | null>(null);
   const [hoveredHubId, setHoveredHubId] = useState<RegionHubId | null>(null);
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [hoveredProject, setHoveredProject] = useState<ProjectItem | null>(null);
+  const [pinnedProject, setPinnedProject] = useState<ProjectItem | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
 
   const [focusTarget, setFocusTarget] = useState<LivingFocusTarget | null>(null);
@@ -44,10 +53,21 @@ export const HomePage: React.FC = () => {
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
-  const displayHub = useMemo(
-    () => getRegionHub(hoveredHubId ?? activeHubId),
-    [hoveredHubId, activeHubId]
-  );
+  const activeProject = hoveredProject ?? pinnedProject;
+  const activeHub = useMemo(() => {
+    const id = hoveredHubId ?? userHubId;
+    return id ? getRegionHub(id) : null;
+  }, [hoveredHubId, userHubId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchVisitorWeather(controller.signal).then((res) => {
+      if (res && !controller.signal.aborted) {
+        setVisitorWeather(res);
+      }
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -73,8 +93,9 @@ export const HomePage: React.FC = () => {
 
   const handleSelectProject = useCallback(
     (project: ProjectItem) => {
-      setActiveProjectId(project.id);
-      setActiveHubId(project.regionHub);
+      setPinnedProject(project);
+      setHoveredProject(null);
+      setUserHubId(project.regionHub);
       flyToCoordinates(project.coordinates.lat, project.coordinates.lng, true);
       setSelectedProject(project);
     },
@@ -84,11 +105,10 @@ export const HomePage: React.FC = () => {
   const handleHoverProject = useCallback(
     (project: ProjectItem | null) => {
       if (!project) {
-        setActiveProjectId(null);
+        setHoveredProject(null);
         return;
       }
-      setActiveProjectId(project.id);
-      setActiveHubId(project.regionHub);
+      setHoveredProject(project);
       flyToCoordinates(project.coordinates.lat, project.coordinates.lng, false);
     },
     [flyToCoordinates]
@@ -96,17 +116,27 @@ export const HomePage: React.FC = () => {
 
   const handleSelectHub = useCallback(
     (hub: RegionHub) => {
-      setActiveHubId(hub.id);
+      setPinnedProject(null);
+      setHoveredProject(null);
+      setUserHubId(hub.id);
       flyToCoordinates(hub.coordinates.lat, hub.coordinates.lng, true);
     },
     [flyToCoordinates]
   );
 
+  const handleResetToVisitorWeather = useCallback(() => {
+    setPinnedProject(null);
+    setHoveredProject(null);
+    setUserHubId(null);
+    setHoveredHubId(null);
+  }, []);
+
   const handleResetAtlas = useCallback(() => {
     setSelectedProject(null);
-    setActiveProjectId(null);
+    setPinnedProject(null);
+    setHoveredProject(null);
     setHoveredHubId(null);
-    setActiveHubId("tokyo");
+    setUserHubId(null);
     flyToCoordinates(24, 118, true);
   }, [flyToCoordinates]);
 
@@ -132,7 +162,7 @@ export const HomePage: React.FC = () => {
       data-paper-tone={paperTone}
       className="atlas-rice-paper relative min-h-screen w-full overflow-x-hidden bg-[var(--atlas-bg)] text-[var(--atlas-ink)] xl:h-screen xl:overflow-hidden"
     >
-      {/* Living Calligraphic Top-Right Sumi-e Branch & Drifting Ginkgo Leaves */}
+      {/* Compact Procedural Top-Right Sumi-e Branch & Drifting Ginkgo Leaves */}
       <SumiInkBranch />
 
       {/* ── PHASE 1 FIRST FOLD: 100vh Living Particle Atlas Exhibition Stage ── */}
@@ -166,8 +196,8 @@ export const HomePage: React.FC = () => {
               <LivingAtlasScene
                 projects={PROJECTS}
                 regionHubs={REGION_HUBS}
-                activeHubId={hoveredHubId ?? activeHubId}
-                activeProjectId={activeProjectId}
+                activeHubId={hoveredHubId ?? userHubId ?? "tokyo"}
+                activeProjectId={activeProject?.id ?? selectedProject?.id ?? null}
                 focusTarget={focusTarget}
                 autoRotate={autoRotate}
                 showWeather={showWeather}
@@ -184,17 +214,20 @@ export const HomePage: React.FC = () => {
 
           <div className="order-1 xl:pointer-events-auto xl:absolute xl:top-3 xl:left-10 xl:z-20">
             <LeftAtlasPanel
-              activeProjectId={activeProjectId ?? selectedProject?.id ?? null}
+              activeProjectId={activeProject?.id ?? selectedProject?.id ?? null}
               onHoverProject={handleHoverProject}
               onSelectProject={handleSelectProject}
             />
           </div>
 
-          {/* Positioned cleanly below the animated top-right Sumi-e ink branch */}
-          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[36%] xl:right-10 xl:z-20">
+          {/* Right Card: Visitor IP Weather -> Hub Monument -> Project Feature Sumi-e Painting */}
+          <div className="order-3 xl:pointer-events-auto xl:absolute xl:top-[38%] xl:right-10 xl:z-20">
             <RegionWeatherCard
-              hub={displayHub}
+              visitorWeather={visitorWeather}
+              activeHub={activeHub}
+              activeProject={activeProject}
               onSelectProject={handleSelectProject}
+              onResetToVisitorWeather={handleResetToVisitorWeather}
               onOpenArchive={() => handleOpenCategory("All")}
             />
           </div>
@@ -220,7 +253,8 @@ export const HomePage: React.FC = () => {
         initialCategory={drawerCategory}
         onClose={() => setDrawerOpen(false)}
         onLocateProject={(proj) => {
-          setActiveHubId(proj.regionHub);
+          setPinnedProject(proj);
+          setUserHubId(proj.regionHub);
           flyToCoordinates(proj.coordinates.lat, proj.coordinates.lng, true);
         }}
         onSelectProject={handleSelectProject}

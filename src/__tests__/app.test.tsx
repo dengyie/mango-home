@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HomePage } from "../pages/HomePage";
 import {
   buildArcData,
@@ -14,9 +14,84 @@ import {
   computeTargetRotation,
   latLngToVector3,
 } from "../components/globe/globeGeo";
+import { generateSumiBranchGraph } from "../components/atlas/sumiBranchEngine";
+import { getProjectArtKind } from "../components/atlas/sumiScenePainter";
+import { mapWmoWeatherCode, resolveCityLandmark } from "../lib/visitorWeather";
 import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
 
 describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
+  it("generates compact gnarly Chinese ink branch graph with continuous taper, clearance, and teardrop foliage", () => {
+    const graph = generateSumiBranchGraph(400, 320, 202618);
+    const allGroups = [
+      graph.backGroup,
+      graph.trunkGroup,
+      graph.midLimbGroup,
+      graph.dropShootGroup,
+    ];
+    for (const grp of allGroups) {
+      expect(grp.chains.length).toBeGreaterThan(0);
+    }
+
+    const allChains = allGroups.flatMap((g) => g.chains);
+    const maxDepth = Math.max(...allChains.map((c) => c.depth));
+    expect(maxDepth).toBeGreaterThanOrEqual(2);
+
+    for (const ch of allChains) {
+      expect(ch.pts.length).toBe(ch.widths.length);
+      for (const [x, y] of ch.pts) {
+        expect(Number.isFinite(x)).toBe(true);
+        expect(Number.isFinite(y)).toBe(true);
+      }
+      const postCollarStart = Math.max(1, Math.floor(ch.widths.length * 0.14));
+      for (let i = postCollarStart + 1; i < ch.widths.length; i += 1) {
+        expect(ch.widths[i]).toBeLessThanOrEqual(ch.widths[i - 1] + 0.001);
+      }
+    }
+
+    // Main foreground bough respects top-right (⌘K) clearance & stays clear of Earth on the left
+    const primaryBough = graph.trunkGroup.chains[0];
+    for (const [x, y] of primaryBough.pts) {
+      if (x < 370) {
+        expect(y).toBeGreaterThanOrEqual(54);
+      }
+      expect(x).toBeGreaterThanOrEqual(40);
+    }
+
+    const totalLeaves = allGroups.reduce((acc, g) => acc + g.leaves.length, 0);
+    const totalMoss = allGroups.reduce((acc, g) => acc + g.mossDots.length, 0);
+    expect(totalLeaves).toBeGreaterThanOrEqual(30);
+    expect(totalMoss).toBeGreaterThanOrEqual(10);
+  });
+
+  it("maps WMO codes, global cities, and all 16 projects to Sumi-e weather/landmark/project themes", () => {
+    expect(mapWmoWeatherCode(0)).toEqual({
+      weatherKind: "breeze",
+      labelEn: "Clear",
+      labelZh: "晴朗",
+    });
+    expect(mapWmoWeatherCode(63).weatherKind).toBe("rain");
+    expect(mapWmoWeatherCode(45).weatherKind).toBe("mist");
+
+    expect(resolveCityLandmark("Tokyo", "JP")).toBe("tokyo");
+    expect(resolveCityLandmark("Shanghai", "CN")).toBe("shanghai");
+    expect(resolveCityLandmark("Singapore", "SG")).toBe("singapore");
+    expect(resolveCityLandmark("Zurich", "CH")).toBe("shanshui");
+
+    const validKinds = new Set([
+      "gateway",
+      "mail",
+      "lighthouse",
+      "mesh",
+      "agents",
+      "companion",
+      "studio",
+      "vault",
+    ]);
+    for (const proj of PROJECTS) {
+      expect(validKinds.has(getProjectArtKind(proj.id))).toBe(true);
+    }
+  });
+
   it("keeps Earth sumi-e particles strictly monochrome/ivory while generating bounded calligraphy curves and arc pulses", () => {
     const shanghai = { lat: 31.2304, lng: 121.4737 };
     const vec = latLngToVector3(shanghai.lat, shanghai.lng, 1);
@@ -67,7 +142,41 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(pulses.count).toBe(arcs.length * 2);
   });
 
-  it("renders pure first-fold stage with animated top-right branch, Overview, Core Services, Weather, and Dock (no below-fold matrix)", async () => {
+  it("renders pure first-fold stage, dual-mode Sumi-e Weather/Project card, and privacy-safe live visitor weather", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL) => {
+        const s = String(url);
+        if (s.includes("geojs.io")) {
+          return {
+            ok: true,
+            json: async () => ({
+              ip: "203.0.113.42",
+              city: "Hangzhou",
+              country_code: "CN",
+              latitude: "30.2741",
+              longitude: "120.1551",
+            }),
+          } as Response;
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            current: {
+              temperature_2m: 22.4,
+              relative_humidity_2m: 68,
+              weather_code: 45,
+              wind_speed_10m: 9.2,
+            },
+            daily: {
+              temperature_2m_max: [25.2],
+              temperature_2m_min: [16.1],
+            },
+          }),
+        } as Response;
+      })
+    );
+
     render(<HomePage />);
 
     expect(screen.getByText("MANGO")).toBeInTheDocument();
@@ -75,6 +184,7 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(screen.getByText("PARTICLE ATLAS.")).toBeInTheDocument();
 
     expect(document.querySelector("[data-sumi-ink-branch]")).toBeTruthy();
+    expect(document.querySelector("[data-sumi-branch-canvas]")).toBeTruthy();
     expect(document.querySelectorAll("[data-matrix-card]").length).toBe(0);
 
     const overview = document.querySelector("[data-overview-card]") as HTMLElement;
@@ -88,7 +198,35 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(within(coreCard).getByText(svc.name)).toBeInTheDocument();
     }
 
-    expect(document.querySelector("[data-region-weather-card]")).toBeTruthy();
+    const weatherCard = document.querySelector("[data-region-weather-card]") as HTMLElement;
+    expect(weatherCard).toBeTruthy();
+    expect(weatherCard).toHaveAttribute("data-card-mode", "visitor");
+    expect(weatherCard.querySelector("[data-sumi-card-canvas]")).toBeTruthy();
+
+    // Wait for mocked live GeoJS + Open-Meteo weather update (never exposes raw IP)
+    await waitFor(() => {
+      expect(within(weatherCard).getByText("HANGZHOU")).toBeInTheDocument();
+    });
+    expect(within(weatherCard).getByText("22°C")).toBeInTheDocument();
+    expect(weatherCard.textContent).not.toContain("203.0.113.42");
+
+    // Hover a core service -> card switches dynamically to Sumi-e Project artwork mode
+    const lighthouseRow = document.querySelector('[data-core-service-row="little-lighthouse"]') as HTMLElement;
+    fireEvent.mouseEnter(lighthouseRow);
+    expect(weatherCard).toHaveAttribute("data-card-mode", "project");
+    expect(within(weatherCard).getByText("个人技术博客")).toBeInTheDocument();
+
+    // Unhover -> returns cleanly to visitor live weather
+    fireEvent.mouseLeave(lighthouseRow);
+    expect(weatherCard).toHaveAttribute("data-card-mode", "visitor");
+
+    // Click -> pins project card + opens detail modal; clicking ↺ resets card to visitor mode
+    fireEvent.click(lighthouseRow);
+    expect(weatherCard).toHaveAttribute("data-card-mode", "project");
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    fireEvent.click(within(weatherCard).getByLabelText("Return to local weather"));
+    expect(weatherCard).toHaveAttribute("data-card-mode", "visitor");
 
     await waitFor(() => {
       expect(document.querySelector("[data-living-scene]")).toBeTruthy();
@@ -153,7 +291,6 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
   it("opens All Projects Drawer with TopNav category sync and About modal", async () => {
     render(<HomePage />);
 
-    // TopNav SERVICES button should open drawer pre-filtered to AI & API
     fireEvent.click(document.querySelector('[data-nav-item="services"]') as HTMLElement);
     const drawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
     expect(drawer).toBeTruthy();
@@ -167,7 +304,6 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(document.querySelector("[data-all-projects-drawer]")).toBeNull();
     });
 
-    // TopNav PROJECTS button resets drawer category to All
     fireEvent.click(document.querySelector('[data-nav-item="projects"]') as HTMLElement);
     const allDrawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
     expect(allDrawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
