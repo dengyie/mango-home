@@ -16,16 +16,29 @@ import {
 } from "../lib/visitorWeather";
 import { TopNav } from "../components/atlas/TopNav";
 import { SumiInkBranch } from "../components/atlas/SumiInkBranch";
+import { SumiEarthBackdrop, type AtlasLoadPhase } from "../components/atlas/SumiEarthBackdrop";
 import { LeftAtlasPanel } from "../components/atlas/LeftAtlasPanel";
 import { RegionWeatherCard } from "../components/atlas/RegionWeatherCard";
 import { AtlasControlDock } from "../components/atlas/AtlasControlDock";
-import { AllProjectsDrawer } from "../components/atlas/AllProjectsDrawer";
-import { CommandPaletteModal } from "../components/atlas/CommandPaletteModal";
-import { ProjectDetailModal } from "../components/atlas/ProjectDetailModal";
-import { AboutModal } from "../components/atlas/AboutModal";
 import type { LivingFocusTarget } from "../components/globe/LivingAtlasScene";
 
-const LivingAtlasScene = lazy(() => import("../components/globe/LivingAtlasScene"));
+const isJsdomEnv = typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent);
+
+const loadLivingAtlasScene = () => import("../components/globe/LivingAtlasScene");
+const LivingAtlasScene = lazy(loadLivingAtlasScene);
+if (typeof window !== "undefined" && !isJsdomEnv) {
+  void loadLivingAtlasScene();
+}
+
+const loadAllProjectsDrawer = () => import("../components/atlas/AllProjectsDrawer");
+const loadCommandPaletteModal = () => import("../components/atlas/CommandPaletteModal");
+const loadProjectDetailModal = () => import("../components/atlas/ProjectDetailModal");
+const loadAboutModal = () => import("../components/atlas/AboutModal");
+
+const AllProjectsDrawer = lazy(loadAllProjectsDrawer);
+const CommandPaletteModal = lazy(loadCommandPaletteModal);
+const ProjectDetailModal = lazy(loadProjectDetailModal);
+const AboutModal = lazy(loadAboutModal);
 
 export const HomePage: React.FC = () => {
   const telemetryRef = useRef<HTMLSpanElement | null>(null);
@@ -48,9 +61,16 @@ export const HomePage: React.FC = () => {
   const [showConnections, setShowConnections] = useState(true);
   const [showInkMist, setShowInkMist] = useState(true);
 
+  const [atlasPhase, setAtlasPhase] = useState<AtlasLoadPhase>("engine");
+  const [atlasProgress, setAtlasProgress] = useState(20);
+
+  const [drawerMounted, setDrawerMounted] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerCategory, setDrawerCategory] = useState<"All" | ProjectCategory>("All");
+  const [cmdkMounted, setCmdkMounted] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
+  const [detailMounted, setDetailMounted] = useState(false);
+  const [aboutMounted, setAboutMounted] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
 
   const activeProject = hoveredProject ?? pinnedProject;
@@ -73,12 +93,50 @@ export const HomePage: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        setCmdkMounted(true);
         setCmdkOpen((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (isJsdomEnv) return;
+    if (atlasPhase !== "ready" && atlasPhase !== "fallback") return;
+    let cancelled = false;
+    const prefetchModals = () => {
+      if (cancelled) return;
+      void loadAllProjectsDrawer();
+      void loadCommandPaletteModal();
+      void loadProjectDetailModal();
+      void loadAboutModal();
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const idleId = w.requestIdleCallback(prefetchModals, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        w.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = window.setTimeout(prefetchModals, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [atlasPhase]);
+
+  const handleAtlasLoadState = useCallback(
+    (phase: "webgl" | "textures" | "ready" | "fallback", progress: number) => {
+      setAtlasPhase(phase);
+      setAtlasProgress(progress);
+    },
+    []
+  );
 
   const flyToCoordinates = useCallback((lat: number, lng: number, pulse = true) => {
     setFocusTarget({
@@ -97,6 +155,7 @@ export const HomePage: React.FC = () => {
       setHoveredProject(null);
       setUserHubId(project.regionHub);
       flyToCoordinates(project.coordinates.lat, project.coordinates.lng, true);
+      setDetailMounted(true);
       setSelectedProject(project);
     },
     [flyToCoordinates]
@@ -142,6 +201,7 @@ export const HomePage: React.FC = () => {
 
   const handleOpenCategory = useCallback((category: "All" | ProjectCategory) => {
     setDrawerCategory(category);
+    setDrawerMounted(true);
     setDrawerOpen(true);
   }, []);
 
@@ -178,21 +238,21 @@ export const HomePage: React.FC = () => {
           }
           onResetAtlas={handleResetAtlas}
           onOpenCategory={handleOpenCategory}
-          onOpenAbout={() => setAboutOpen(true)}
-          onOpenCommandPalette={() => setCmdkOpen(true)}
+          onOpenAbout={() => {
+            setAboutMounted(true);
+            setAboutOpen(true);
+          }}
+          onOpenCommandPalette={() => {
+            setCmdkMounted(true);
+            setCmdkOpen(true);
+          }}
         />
 
         {/* Primary Stage: Full-Viewport 100vw×100vh Sculptural Sumi-e WebGL Earth Canvas + Edge-Pinned Panels */}
         <div className="relative flex w-full flex-1 flex-col justify-between gap-5 px-4 py-2 sm:px-6 lg:static lg:block lg:p-0">
-          <div className="order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] lg:pointer-events-auto lg:absolute lg:inset-0 lg:order-none lg:h-full lg:w-full">
-            <Suspense
-              fallback={
-                <div
-                  aria-label="Loading Living Particle Atlas"
-                  className="h-72 w-72 rounded-full border border-[var(--atlas-line)]"
-                />
-              }
-            >
+          <div className="relative order-2 flex h-[430px] w-full items-center justify-center sm:h-[520px] lg:pointer-events-auto lg:absolute lg:inset-0 lg:order-none lg:h-full lg:w-full">
+            <SumiEarthBackdrop phase={atlasPhase} progress={atlasProgress} />
+            <Suspense fallback={null}>
               <LivingAtlasScene
                 projects={PROJECTS}
                 regionHubs={REGION_HUBS}
@@ -207,7 +267,8 @@ export const HomePage: React.FC = () => {
                 onSelectHub={handleSelectHub}
                 onHoverHub={setHoveredHubId}
                 onTelemetryUpdate={handleTelemetryUpdate}
-                className="h-full w-full"
+                onLoadStateChange={handleAtlasLoadState}
+                className="relative z-10 h-full w-full"
               />
             </Suspense>
           </div>
@@ -249,31 +310,47 @@ export const HomePage: React.FC = () => {
         />
       </section>
 
-      <AllProjectsDrawer
-        open={drawerOpen}
-        initialCategory={drawerCategory}
-        onClose={() => setDrawerOpen(false)}
-        onLocateProject={(proj) => {
-          setPinnedProject(proj);
-          setUserHubId(proj.regionHub);
-          flyToCoordinates(proj.coordinates.lat, proj.coordinates.lng, true);
-        }}
-        onSelectProject={handleSelectProject}
-      />
+      {drawerMounted && (
+        <Suspense fallback={null}>
+          <AllProjectsDrawer
+            open={drawerOpen}
+            initialCategory={drawerCategory}
+            onClose={() => setDrawerOpen(false)}
+            onLocateProject={(proj) => {
+              setPinnedProject(proj);
+              setUserHubId(proj.regionHub);
+              flyToCoordinates(proj.coordinates.lat, proj.coordinates.lng, true);
+            }}
+            onSelectProject={handleSelectProject}
+          />
+        </Suspense>
+      )}
 
-      <CommandPaletteModal
-        open={cmdkOpen}
-        onClose={() => setCmdkOpen(false)}
-        onPickProject={handleSelectProject}
-      />
+      {cmdkMounted && (
+        <Suspense fallback={null}>
+          <CommandPaletteModal
+            open={cmdkOpen}
+            onClose={() => setCmdkOpen(false)}
+            onPickProject={handleSelectProject}
+          />
+        </Suspense>
+      )}
 
-      <ProjectDetailModal
-        project={selectedProject}
-        onClose={() => setSelectedProject(null)}
-        onSelectLinkedProject={handleSelectProject}
-      />
+      {detailMounted && (
+        <Suspense fallback={null}>
+          <ProjectDetailModal
+            project={selectedProject}
+            onClose={() => setSelectedProject(null)}
+            onSelectLinkedProject={handleSelectProject}
+          />
+        </Suspense>
+      )}
 
-      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      {aboutMounted && (
+        <Suspense fallback={null}>
+          <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };

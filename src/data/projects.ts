@@ -18,6 +18,26 @@ export type WeatherKind = "mist" | "cloudy" | "rain" | "breeze";
 
 export type PinColor = "vermilion" | "cobalt" | "gold";
 
+export type ServiceHealth = "healthy" | "degraded" | "offline";
+
+export function resolveSemanticPinColor(
+  pinColor: PinColor,
+  health: ServiceHealth = "healthy"
+): PinColor {
+  if (health === "degraded" || health === "offline") return "vermilion";
+  return pinColor === "vermilion" ? "cobalt" : pinColor;
+}
+
+export function getPinCssVar(
+  pinColor: PinColor,
+  health: ServiceHealth = "healthy"
+): string {
+  const resolved = resolveSemanticPinColor(pinColor, health);
+  if (resolved === "vermilion") return "var(--atlas-vermilion)";
+  if (resolved === "gold") return "var(--atlas-gold)";
+  return "var(--atlas-cobalt)";
+}
+
 export interface GeoCoordinates {
   lat: number;
   lng: number;
@@ -29,6 +49,7 @@ export interface RegionHub {
   label: string;
   coordinates: GeoCoordinates;
   pinColor: Exclude<PinColor, "gold">;
+  health?: ServiceHealth;
   weatherKind: WeatherKind;
   weatherLabel: string;
   tempC: number;
@@ -58,6 +79,7 @@ export interface ProjectItem {
   repo: string;
   tags: string[];
   pinColor: PinColor;
+  health?: ServiceHealth;
   connections?: string[];
 }
 
@@ -83,7 +105,8 @@ export const REGION_HUBS: RegionHub[] = [
     name: "SHANGHAI",
     label: "Shanghai · East China",
     coordinates: { lat: 31.2304, lng: 121.4737 },
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "mist",
     weatherLabel: "Ink Mist",
     tempC: 16,
@@ -97,6 +120,7 @@ export const REGION_HUBS: RegionHub[] = [
     label: "Tokyo · Edge APAC",
     coordinates: { lat: 35.6762, lng: 139.6503 },
     pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "cloudy",
     weatherLabel: "Cloudy",
     tempC: 14,
@@ -110,6 +134,7 @@ export const REGION_HUBS: RegionHub[] = [
     label: "Singapore · SEA Hub",
     coordinates: { lat: 1.3521, lng: 103.8198 },
     pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "rain",
     weatherLabel: "Warm Shower",
     tempC: 29,
@@ -122,7 +147,8 @@ export const REGION_HUBS: RegionHub[] = [
     name: "HONG KONG",
     label: "Hong Kong · Mesh Core",
     coordinates: { lat: 22.3193, lng: 114.1694 },
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "breeze",
     weatherLabel: "Harbor Breeze",
     tempC: 21,
@@ -135,7 +161,8 @@ export const REGION_HUBS: RegionHub[] = [
     name: "FRANKFURT",
     label: "Frankfurt · EU Edge",
     coordinates: { lat: 50.1109, lng: 8.6821 },
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "cloudy",
     weatherLabel: "Overcast",
     tempC: 9,
@@ -148,7 +175,8 @@ export const REGION_HUBS: RegionHub[] = [
     name: "US-WEST",
     label: "Oregon · North America",
     coordinates: { lat: 45.5152, lng: -122.6784 },
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     weatherKind: "rain",
     weatherLabel: "Light Rain",
     tempC: 11,
@@ -184,7 +212,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://api.mangoqwq.com",
     repo: "",
     tags: ["Go", "LoadBalancer", "OpenAI/Claude", "Cloudflare"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["agent-fleet", "one-image", "one-video", "mango-hub"],
   },
   {
@@ -210,6 +239,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/one-mail",
     tags: ["CF Workers", "D1", "Vue 3", "Passkey"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["agent-fleet", "2fa-hub", "mango-hub"],
   },
   {
@@ -233,7 +263,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://vps.mangoqwq.com",
     repo: "https://github.com/dengyie/mango-hub",
     tags: ["Go", "Mesh", "Komari", "Telemetry"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: [
       "mango-api",
       "agent-fleet",
@@ -266,6 +297,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/dengyie.github.io",
     tags: ["Markdown", "AI Agent", "Architecture", "RSS"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-share", "awesome-ui"],
   },
   {
@@ -289,7 +321,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://agent.mangoqwq.com",
     repo: "https://github.com/dengyie/agent-fleet",
     tags: ["Go", "Multi-Agent", "SSE", "SQLite"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-api", "mango-hub", "one-mail"],
   },
   {
@@ -314,6 +347,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "",
     tags: ["Electron", "Live2D", "Node", "React"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-hub", "agent-fleet"],
   },
   {
@@ -338,7 +372,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://doh-demo.mangoqwq.com",
     repo: "",
     tags: ["CF Workers", "DNSSEC", "DoT", "ESM"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-hub", "2fa-hub"],
   },
   {
@@ -363,6 +398,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/2fa-hub",
     tags: ["Node 24", "Vue 3", "SQLite", "TOTP"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-hub", "one-mail", "one-video"],
   },
   {
@@ -386,7 +422,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://awesome-ui.mangoqwq.com",
     repo: "https://github.com/dengyie/awesome-ui",
     tags: ["React", "Vue 3", "WebGL", "Design Kit"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-hub", "little-lighthouse", "trader-hub"],
   },
   {
@@ -411,7 +448,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://image.mangoqwq.com",
     repo: "",
     tags: ["WebGPU", "MI-GAN", "Canvas", "React"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-api", "one-video"],
   },
   {
@@ -437,6 +475,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/OneVideo",
     tags: ["Remotion 4", "Node.js", "FFmpeg", "TTS"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-api", "2fa-hub"],
   },
   {
@@ -461,7 +500,8 @@ export const PROJECTS: ProjectItem[] = [
     url: "https://balatro.mangoqwq.com",
     repo: "https://github.com/dengyie/decidex",
     tags: ["Python", "WASM", "System One", "CDP"],
-    pinColor: "vermilion",
+    pinColor: "cobalt",
+    health: "healthy",
     connections: ["agent-fleet", "mango-api"],
   },
   {
@@ -486,6 +526,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "",
     tags: ["FastAPI", "React", "TradingView", "MCP"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-hub", "awesome-ui"],
   },
   {
@@ -511,6 +552,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "",
     tags: ["React", "Tailwind", "CF Edge", "Curation"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["one-mail", "little-lighthouse", "pan-router"],
   },
   {
@@ -536,6 +578,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/pan-router",
     tags: ["Go", "Chi", "SQLite WAL", "Tunnel"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["mango-share", "one-mail"],
   },
   {
@@ -561,6 +604,7 @@ export const PROJECTS: ProjectItem[] = [
     repo: "https://github.com/dengyie/awesome-skills",
     tags: ["Python", "ADB", "CDP", "MCP"],
     pinColor: "cobalt",
+    health: "healthy",
     connections: ["agent-fleet", "2fa-hub"],
   },
 ];

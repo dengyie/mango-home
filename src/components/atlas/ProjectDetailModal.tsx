@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { formatLatLng, getProjectById, type ProjectItem } from "../../data/projects";
+import { formatLatLng, getPinCssVar, getProjectById, type ProjectItem } from "../../data/projects";
 import { UiIcon } from "../awesome-ui/UiIcon";
 
 export interface ProjectDetailModalProps {
@@ -62,12 +62,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                     aria-hidden="true"
                     className="h-2 w-2 rounded-full"
                     style={{
-                      backgroundColor:
-                        project.pinColor === "vermilion"
-                          ? "var(--atlas-vermilion)"
-                          : project.pinColor === "cobalt"
-                            ? "var(--atlas-cobalt)"
-                            : "var(--atlas-gold)",
+                      backgroundColor: getPinCssVar(project.pinColor, project.health),
                     }}
                   />
                   <span>NODE {project.index}</span>
@@ -170,3 +165,5 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
     </AnimatePresence>
   );
 };
+
+export default ProjectDetailModal;

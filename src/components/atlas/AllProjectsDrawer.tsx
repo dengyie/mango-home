@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   formatLatLng,
+  getPinCssVar,
   PROJECT_CATEGORIES,
   PROJECT_REGION_GROUPS,
   PROJECTS,
@@ -206,12 +207,7 @@ export const AllProjectsDrawer: React.FC<AllProjectsDrawerProps> = ({
                           aria-hidden="true"
                           className="h-2 w-2 rounded-full"
                           style={{
-                            backgroundColor:
-                              item.pinColor === "vermilion"
-                                ? "var(--atlas-vermilion)"
-                                : item.pinColor === "cobalt"
-                                  ? "var(--atlas-cobalt)"
-                                  : "var(--atlas-gold)",
+                            backgroundColor: getPinCssVar(item.pinColor, item.health),
                           }}
                         />
                         <span className="font-atlas-mono text-[11px] text-[var(--atlas-ink-3)]">
@@ -294,3 +290,5 @@ export const AllProjectsDrawer: React.FC<AllProjectsDrawerProps> = ({
     </AnimatePresence>
   );
 };
+
+export default AllProjectsDrawer;

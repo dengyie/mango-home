@@ -3,6 +3,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import {
   getHubProjects,
+  getPinCssVar,
+  resolveSemanticPinColor,
+  type PinColor,
   type ProjectItem,
   type RegionHub,
   type RegionHubId,
@@ -10,6 +13,7 @@ import {
 import {
   buildArcData,
   buildArcPulseData,
+  buildBaseLandTextureData,
   buildCalligraphyCurveLines,
   buildInkCalligraphySplashes,
   buildInkCloudMistParticles,
@@ -20,6 +24,7 @@ import {
   latLngToVector3,
   shortestAngleDelta,
 } from "./globeGeo";
+import { ATLAS_HEIGHT, ATLAS_WIDTH } from "./worldAtlasData";
 
 export interface LivingFocusTarget {
   lat: number;
@@ -46,12 +51,17 @@ export interface LivingAtlasSceneProps {
     fps: number,
     glLabel: string
   ) => void;
+  onLoadStateChange?: (
+    phase: "webgl" | "textures" | "ready" | "fallback",
+    progress: number
+  ) => void;
   className?: string;
 }
 
-const HUB_PIN_RGB: Record<RegionHub["pinColor"], [number, number, number]> = {
-  vermilion: [0.878, 0.227, 0.176], // #E03A2D
-  cobalt: [0.169, 0.384, 0.918], // #2B62EA
+const HUB_PIN_RGB: Record<PinColor, [number, number, number]> = {
+  vermilion: [0.878, 0.227, 0.176], // #E03A2D (degraded / offline)
+  cobalt: [0.169, 0.384, 0.918], // #2B62EA (healthy)
+  gold: [0.788, 0.541, 0.227], // #C98A3A (featured / amber)
 };
 
 const WEATHER_MODE_ID: Record<RegionHub["weatherKind"], number> = {
@@ -116,11 +126,14 @@ const EARTH_SURFACE_VERTEX = /* glsl */ `
 const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   precision highp float;
 
+  uniform sampler2D uBaseLandTex;
   uniform sampler2D uLandTex;
   uniform sampler2D uTopoTex;
   uniform sampler2D uNightTex;
   uniform float uTime;
-  uniform float uTexReady;
+  uniform float uLandReady;
+  uniform float uTopoReady;
+  uniform float uNightReady;
   uniform float uMotion;
 
   varying vec2 vUv;
@@ -130,8 +143,11 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   ${GLSL_NOISE_3D}
 
   void main() {
-    float landSample = texture2D(uLandTex, vUv).r;
-    float topoSample = texture2D(uTopoTex, vUv).r;
+    float baseLand = texture2D(uBaseLandTex, vUv).r;
+    float hiResLand = texture2D(uLandTex, vUv).r;
+    float landSample = mix(baseLand, hiResLand, uLandReady);
+    float procTopo = clamp(fbm3(vLocalPos * 6.5 + vec3(1.4, -0.9, 2.2)) * 0.44, 0.0, 0.56);
+    float topoSample = mix(procTopo, texture2D(uTopoTex, vUv).r, uTopoReady);
     vec3 nightSample = texture2D(uNightTex, vUv).rgb;
 
     float drift = uMotion > 0.5 ? sin(uTime * 0.14) * 0.04 : 0.0;
@@ -141,12 +157,12 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float dryBrushFbm = fbm3(vLocalPos * 19.0 * vec3(1.38, 0.86, 1.22) + vec3(-0.7, 1.3, 0.4));
     float paperGrain = fbm3(vLocalPos * 28.0 * vec3(1.0, 2.2, 1.0));
 
-    // Organic Sumi-e continent edge modulation
+    // Organic Sumi-e continent edge modulation (visible on Frame 0 via procedural base model)
     float landMask = smoothstep(
       0.24,
       0.68,
       landSample + (washFbm - 0.5) * 0.22 + (dryBrushFbm - 0.5) * 0.08
-    ) * uTexReady;
+    );
 
     // Directional museum gallery key light from top-left-front
     vec3 viewDir = normalize(vViewNormal);
@@ -187,7 +203,7 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
 
     // Crisp shimmering golden-ivory metropolitan constellations (流金微星) inside linear night mask
     float cityRaw = nightSample.r * 0.74 + nightSample.g * 0.26;
-    float city = smoothstep(0.068, 0.24, cityRaw) * (0.28 + 0.72 * landMask) * uTexReady * (1.0 - fresnel * 0.28);
+    float city = smoothstep(0.068, 0.24, cityRaw) * (0.28 + 0.72 * landMask) * uNightReady * (1.0 - fresnel * 0.28);
     float twinkle = uMotion > 0.5 ? (0.88 + 0.12 * sin(uTime * 1.7 + vUv.x * 98.0 + vUv.y * 52.0)) : 1.0;
     vec3 cityGold = mix(vec3(0.96, 0.79, 0.42), vec3(1.0, 0.985, 0.92), pow(city, 0.68));
     surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.98 * twinkle, 0.0, 0.98));
@@ -198,8 +214,7 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float rimBreak = smoothstep(0.03, 0.28, ndotv + (dryBrushFbm - 0.5) * 0.20);
     float landAlpha = mix(0.18, 0.97, rimBreak);
     float finalAlpha = mix(oceanAlpha, landAlpha, landMask);
-    float preReadyAlpha = mix(0.28 * smoothstep(0.06, 0.46, ndotv), finalAlpha, uTexReady);
-    gl_FragColor = vec4(surfaceCol, clamp(preReadyAlpha, 0.0, 0.97));
+    gl_FragColor = vec4(surfaceCol, clamp(finalAlpha, 0.0, 0.97));
   }
 `;
 
@@ -222,7 +237,8 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
 
   uniform sampler2D uCloudTex;
   uniform float uTime;
-  uniform float uTexReady;
+  uniform float uCloudReady;
+  uniform float uMistReveal;
   uniform float uMotion;
 
   varying vec2 vUv;
@@ -241,20 +257,20 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
     float swirl = fbm3(vLocalPos * 6.4 + vec3(drift * 6.5));
     float brushEdge = fbm3(vLocalPos * 15.5 + vec3(drift * 3.0));
     float cloudDensity = smoothstep(
-      0.22,
-      0.82,
+      0.24,
+      0.84,
       c1 * 0.62 + c2 * 0.32 + (swirl - 0.48) * 0.26 + (brushEdge - 0.5) * 0.10
-    ) * uTexReady;
+    ) * uCloudReady * uMistReveal;
 
     float ndotv = clamp(vViewNormal.z, 0.0, 1.0);
     float limbFade = smoothstep(0.06, 0.44, ndotv);
 
-    // Painterly Sumi-e cloud swirl: gentle charcoal mist bellies fading into luminous rice-paper crests
-    vec3 mistUnder = vec3(0.40, 0.41, 0.43);
-    vec3 mistCrest = vec3(0.975, 0.969, 0.952);
+    // Painterly Sumi-e cloud swirl: airy silver-ash mist bellies fading into luminous rice-paper crests
+    vec3 mistUnder = vec3(0.62, 0.63, 0.65);
+    vec3 mistCrest = vec3(0.985, 0.980, 0.968);
     vec3 col = mix(mistUnder, mistCrest, smoothstep(0.22, 0.82, c1 * 0.72 + brushEdge * 0.28));
 
-    float alpha = cloudDensity * 0.56 * limbFade;
+    float alpha = cloudDensity * 0.36 * limbFade;
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(col, alpha);
   }
@@ -275,6 +291,8 @@ const AURA_VERTEX_SHADER = /* glsl */ `
 const AURA_FRAGMENT_SHADER = /* glsl */ `
   precision highp float;
 
+  uniform float uMistReveal;
+
   varying vec3 vViewNormal;
   varying vec3 vLocalPos;
 
@@ -283,7 +301,7 @@ const AURA_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     float rim = clamp(1.0 + vViewNormal.z, 0.0, 1.0);
     float mistMod = 0.55 + 0.45 * fbm3(vLocalPos * 3.8);
-    float aura = smoothstep(0.26, 0.70, rim) * (1.0 - smoothstep(0.76, 1.0, rim)) * 0.17 * mistMod;
+    float aura = smoothstep(0.26, 0.70, rim) * (1.0 - smoothstep(0.76, 1.0, rim)) * 0.16 * mistMod * uMistReveal;
     vec3 col = mix(vec3(0.84, 0.82, 0.79), vec3(0.32, 0.33, 0.35), smoothstep(0.45, 0.88, rim) * 0.32);
     gl_FragColor = vec4(col, aura);
   }
@@ -361,6 +379,7 @@ const MIST_VERTEX_SHADER = /* glsl */ `
   uniform float uScalePx;
   uniform float uTime;
   uniform float uMotion;
+  uniform float uMistReveal;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vSeed;
@@ -380,7 +399,7 @@ const MIST_VERTEX_SHADER = /* glsl */ `
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float front = smoothstep(-0.18, 0.52, viewNormal.z);
-    vAlpha = mix(0.025, 0.17, front);
+    vAlpha = mix(0.015, 0.088, front) * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx;
   }
@@ -414,6 +433,7 @@ const SPLASH_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uMotion;
   uniform float uDragEnergy;
+  uniform float uMistReveal;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vSeed;
@@ -432,11 +452,11 @@ const SPLASH_VERTEX_SHADER = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     float twinkle = uMotion > 0.5 ? (0.84 + 0.16 * sin(uTime * 1.4 + aPhase)) : 1.0;
     if (aSize > 6.8) {
-      vAlpha = 0.16 * twinkle; // Soft translucent Sumi-e cloud blot
+      vAlpha = 0.105 * twinkle * uMistReveal; // Airy translucent Sumi-e cloud wash
     } else if (aSize > 2.9) {
-      vAlpha = 0.84 * twinkle; // Bold calligraphic ink splatter
+      vAlpha = 0.78 * twinkle * uMistReveal; // Crisp calligraphic ink splatter
     } else {
-      vAlpha = 0.72 * twinkle; // Fine flying ink mist
+      vAlpha = 0.66 * twinkle * uMistReveal; // Fine flying ink mist
     }
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx * (1.0 + uDragEnergy * 0.08);
@@ -486,6 +506,7 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uMotion;
   uniform float uWeatherMode;
+  uniform float uMistReveal;
   varying vec3 vColor;
   varying float vDepthAlpha;
   varying float vSeed;
@@ -516,7 +537,7 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
-    vDepthAlpha = mix(0.05, 0.48, smoothstep(-0.30, 0.62, viewNormal.z)) * flicker;
+    vDepthAlpha = mix(0.05, 0.48, smoothstep(-0.30, 0.62, viewNormal.z)) * flicker * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.55 : 1.0;
     gl_PointSize = aSize * rainBoost * uPixelRatio * uScalePx;
@@ -619,8 +640,8 @@ const BEACON_FRAGMENT_SHADER = /* glsl */ `
     float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
     if (d > 1.0) discard;
 
-    float halo = exp(-d * 3.1) * (0.48 + 0.34 * vActive);
-    float ring = smoothstep(0.22, 0.36, d) * (1.0 - smoothstep(0.46, 0.62, d));
+    float halo = exp(-d * 3.1) * (0.48 + 0.38 * vActive);
+    float ring = smoothstep(0.22, 0.36, d) * (1.0 - smoothstep(0.46, 0.62, d)) * (0.78 + 0.22 * vActive);
     float core = 1.0 - smoothstep(0.11, 0.25, d);
 
     vec3 col = mix(vColor, vec3(1.0, 0.99, 0.97), clamp(core * 0.94, 0.0, 1.0));
@@ -648,6 +669,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   onSelectHub,
   onHoverHub,
   onTelemetryUpdate,
+  onLoadStateChange,
   className = "",
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -679,6 +701,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   onHoverHubRef.current = onHoverHub;
   const onTelemetryRef = useRef(onTelemetryUpdate);
   onTelemetryRef.current = onTelemetryUpdate;
+  const onLoadStateChangeRef = useRef(onLoadStateChange);
+  onLoadStateChangeRef.current = onLoadStateChange;
 
   // Frame heroically on East Asia / APAC curvature at load matching the reference showcase
   const initialRot = useMemo(() => computeTargetRotation(24, 118), []);
@@ -735,6 +759,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         });
       if (!testGl) {
         setFallbackMode(true);
+        onLoadStateChangeRef.current?.("fallback", 100);
         return;
       }
       renderer = new THREE.WebGLRenderer({
@@ -746,10 +771,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       });
     } catch {
       setFallbackMode(true);
+      onLoadStateChangeRef.current?.("fallback", 100);
       return;
     }
 
     setFallbackMode(false);
+    onLoadStateChangeRef.current?.("webgl", 42);
     const glRenderer = renderer;
     const glLabel = glRenderer.capabilities.isWebGL2 ? "WEBGL2" : "WEBGL";
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -776,39 +803,70 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       uTime: { value: 0 },
       uMotion: { value: reducedMotion ? 0 : 1 },
       uDragEnergy: { value: 0 },
+      uMistReveal: { value: 0.0 },
     };
 
-    // Placeholders prevent empty frame before self-hosted GitHub/NASA maps resolve
-    const placeholderLand = createNeutralTexture(0, 0, 0);
+    // Procedural smoothed 240x120 base landmass DataTexture renders real continents on Frame 0
+    const baseLandTex = new THREE.DataTexture(
+      buildBaseLandTextureData(),
+      ATLAS_WIDTH,
+      ATLAS_HEIGHT,
+      THREE.RGBAFormat
+    );
+    baseLandTex.flipY = true;
+    baseLandTex.wrapS = THREE.RepeatWrapping;
+    baseLandTex.wrapT = THREE.ClampToEdgeWrapping;
+    baseLandTex.magFilter = THREE.LinearFilter;
+    baseLandTex.minFilter = THREE.LinearFilter;
+    baseLandTex.needsUpdate = true;
+
     const placeholderTopo = createNeutralTexture(76, 76, 76);
     const placeholderNight = createNeutralTexture(0, 0, 0);
     const placeholderCloud = createNeutralTexture(0, 0, 0);
 
     const earthUniforms = {
       ...sharedUniforms,
-      uLandTex: { value: placeholderLand as THREE.Texture },
+      uBaseLandTex: { value: baseLandTex as THREE.Texture },
+      uLandTex: { value: baseLandTex as THREE.Texture },
       uTopoTex: { value: placeholderTopo as THREE.Texture },
       uNightTex: { value: placeholderNight as THREE.Texture },
-      uTexReady: { value: 0.0 },
+      uLandReady: { value: 0.0 },
+      uTopoReady: { value: 0.0 },
+      uNightReady: { value: 0.0 },
     };
 
     const cloudUniforms = {
       ...sharedUniforms,
       uCloudTex: { value: placeholderCloud as THREE.Texture },
-      uTexReady: { value: 0.0 },
+      uCloudReady: { value: 0.0 },
     };
 
-    let texFadeActive = false;
-    let texReadyProgress = 0.0;
     const loadedTextures: THREE.Texture[] = [];
-    let settledCount = 0;
+    let coreSettledCount = 0;
+    let loadProgressBoost = 0;
+    let landLoaded = false;
+    let topoLoaded = false;
+    let nightLoaded = false;
+    let cloudLoaded = false;
+    let cloudFetchStarted = false;
+    let earthCoreReady = false;
+    let sceneRevealed = false;
+    let firstFrameFired = false;
+    let earthRevealedAt: number | null = null;
+    let clockTime = 0;
+
+    let landReady = 0.0;
+    let topoReady = 0.0;
+    let nightReady = 0.0;
+    let cloudReady = 0.0;
+    let mistRevealLinear = 0.0;
     let disposed = false;
 
     const texLoader = new THREE.TextureLoader();
     const loadMap = (
       url: string,
-      isColor: boolean,
-      onApply: (tex: THREE.Texture) => void
+      onApply: (tex: THREE.Texture) => void,
+      onSettled: () => void
     ) => {
       texLoader.load(
         url,
@@ -820,39 +878,90 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
           tex.wrapS = THREE.RepeatWrapping;
           tex.wrapT = THREE.ClampToEdgeWrapping;
           tex.anisotropy = maxAniso;
-          tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+          tex.colorSpace = THREE.NoColorSpace;
           tex.needsUpdate = true;
           loadedTextures.push(tex);
           onApply(tex);
-          settledCount += 1;
-          if (settledCount >= 4) {
-            texFadeActive = true;
-            wakeLoopRef.current();
-          }
+          onSettled();
         },
         undefined,
         () => {
-          settledCount += 1;
-          if (settledCount >= 4) {
-            texFadeActive = true;
-            wakeLoopRef.current();
-          }
+          if (!disposed) onSettled();
         }
       );
     };
 
-    loadMap("/textures/earth-land-mask.png", false, (tex) => {
-      earthUniforms.uLandTex.value = tex;
-    });
-    loadMap("/textures/earth-topo.jpg", false, (tex) => {
-      earthUniforms.uTopoTex.value = tex;
-    });
-    loadMap("/textures/earth-night.jpg", false, (tex) => {
-      earthUniforms.uNightTex.value = tex;
-    });
-    loadMap("/textures/earth-clouds.jpg", false, (tex) => {
-      cloudUniforms.uCloudTex.value = tex;
-    });
+    const maybeRevealScene = () => {
+      if (disposed || sceneRevealed || !firstFrameFired || !earthCoreReady) return;
+      sceneRevealed = true;
+      earthRevealedAt = clockTime;
+      setWebglReady(true);
+      onLoadStateChangeRef.current?.("ready", 100);
+      if (!cloudFetchStarted) {
+        cloudFetchStarted = true;
+        loadMap(
+          "/textures/earth-clouds.webp",
+          (tex) => {
+            cloudUniforms.uCloudTex.value = tex;
+            cloudLoaded = true;
+          },
+          () => {
+            wakeLoopRef.current();
+          }
+        );
+      }
+      wakeLoopRef.current();
+    };
+
+    const activateEarthCore = () => {
+      if (disposed || earthCoreReady) return;
+      earthCoreReady = true;
+      maybeRevealScene();
+      wakeLoopRef.current();
+    };
+
+    const markCoreSettled = (progressWeight: number) => {
+      if (disposed) return;
+      coreSettledCount += 1;
+      loadProgressBoost = Math.min(50, loadProgressBoost + progressWeight);
+      if (!earthCoreReady) {
+        onLoadStateChangeRef.current?.("textures", Math.min(92, 42 + loadProgressBoost));
+      }
+      if (coreSettledCount >= 3 || (landLoaded && coreSettledCount >= 2)) {
+        activateEarthCore();
+      }
+      wakeLoopRef.current();
+    };
+
+    const coreSafetyTimer = window.setTimeout(() => {
+      activateEarthCore();
+    }, 2200);
+
+    // Stage 1: Load core Earth WebP textures first; defer cloud texture until core Earth reveals
+    loadMap(
+      "/textures/earth-land-mask.webp",
+      (tex) => {
+        earthUniforms.uLandTex.value = tex;
+        landLoaded = true;
+      },
+      () => markCoreSettled(24)
+    );
+    loadMap(
+      "/textures/earth-topo.webp",
+      (tex) => {
+        earthUniforms.uTopoTex.value = tex;
+        topoLoaded = true;
+      },
+      () => markCoreSettled(14)
+    );
+    loadMap(
+      "/textures/earth-night.webp",
+      (tex) => {
+        earthUniforms.uNightTex.value = tex;
+        nightLoaded = true;
+      },
+      () => markCoreSettled(14)
+    );
 
     // 1. Layer 1: Sculptural Sumi-e Watercolor Earth Sphere (rotation.y = -PI/2 aligns SphereGeometry UV with latLngToVector3)
     const earthGeo = new THREE.SphereGeometry(globeRadius, 96, 64);
@@ -867,7 +976,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     earthMesh.rotation.y = -Math.PI / 2;
     globeGroup.add(earthMesh);
 
-    // 2. Layer 2: Swirling Sumi-e Cloud & Cyclone Vortex Shell
+    // 2. Layer 2: Swirling Sumi-e Cloud & Cyclone Mist Shell (deferred reveal)
     const cloudGeo = new THREE.SphereGeometry(globeRadius * 1.018, 72, 48);
     const cloudMat = new THREE.ShaderMaterial({
       vertexShader: CLOUD_VERTEX_SHADER,
@@ -878,18 +987,23 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     });
     const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
     cloudMesh.rotation.y = -Math.PI / 2;
+    cloudMesh.visible = false;
     globeGroup.add(cloudMesh);
 
-    // 3. Layer 3: Sculptural BackSide Atmospheric Porcelain-Ink Rim Aura
+    // 3. Layer 3: Sculptural BackSide Atmospheric Porcelain-Ink Rim Aura (deferred reveal)
     const auraGeo = new THREE.SphereGeometry(globeRadius * 1.088, 64, 48);
     const auraMat = new THREE.ShaderMaterial({
       vertexShader: AURA_VERTEX_SHADER,
       fragmentShader: AURA_FRAGMENT_SHADER,
+      uniforms: {
+        uMistReveal: sharedUniforms.uMistReveal,
+      },
       side: THREE.BackSide,
       transparent: true,
       depthWrite: false,
     });
     const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+    auraMesh.visible = false;
     globeGroup.add(auraMesh);
 
     // 4. Layer 4: High-Density Coastline & Ridge Ink-Dust Stipple Shell
@@ -929,10 +1043,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       depthWrite: false,
     });
     const mistPoints = new THREE.Points(mistGeo, mistMat);
+    mistPoints.visible = false;
     globeGroup.add(mistPoints);
 
-    // 5. Layer 5a: Flowing Calligraphic Ink Ribbons + 5 Whisper-Thin Orbital Hairlines
+    // 5. Layer 5a: Flowing Calligraphic Ink Ribbons + 5 Whisper-Thin Orbital Hairlines (deferred reveal)
     const splashGroup = new THREE.Group();
+    splashGroup.visible = false;
     const splashData = buildInkCalligraphySplashes(budget.splashCount, globeRadius);
     const splashGeo = new THREE.BufferGeometry();
     splashGeo.setAttribute("position", new THREE.BufferAttribute(splashData.positions, 3));
@@ -961,7 +1077,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       const lMat = new THREE.LineBasicMaterial({
         color: new THREE.Color("#2D2F33"),
         transparent: true,
-        opacity: 0.048,
+        opacity: 0,
         depthWrite: false,
       });
       orbitLineGeos.push(lGeo);
@@ -992,11 +1108,13 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       depthWrite: false,
     });
     const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
+    weatherPoints.visible = false;
     globeGroup.add(weatherPoints);
 
     // 6. Layer 6: Luminous Geodesic Hub Arcs + Traveling Golden Pulses
     const arcs = buildArcData(projectsRef.current, globeRadius);
     const arcGroup = new THREE.Group();
+    arcGroup.visible = false;
     const arcObjects: {
       mat: THREE.LineBasicMaterial;
       fromHub: RegionHubId;
@@ -1060,7 +1178,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       hubPosArr[idx * 3] = v.x;
       hubPosArr[idx * 3 + 1] = v.y;
       hubPosArr[idx * 3 + 2] = v.z;
-      const rgb = HUB_PIN_RGB[hub.pinColor];
+      const effectivePin = resolveSemanticPinColor(hub.pinColor, hub.health);
+      const rgb = HUB_PIN_RGB[effectivePin];
       hubColArr[idx * 3] = rgb[0];
       hubColArr[idx * 3 + 1] = rgb[1];
       hubColArr[idx * 3 + 2] = rgb[2];
@@ -1155,8 +1274,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     let hubScreenList: { hub: RegionHub; x: number; y: number; visible: boolean }[] = [];
 
     let rafId = 0;
-    let firstFrameFired = false;
-    let clockTime = 0;
     let prevMs: number | null = null;
     let fpsAccumulator = 0;
     let fpsFrames = 0;
@@ -1184,18 +1301,44 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       sharedUniforms.uTime.value = clockTime;
 
-      if (texFadeActive && texReadyProgress < 1.0) {
-        texReadyProgress = Math.min(1.0, texReadyProgress + dt * 2.4);
-        earthUniforms.uTexReady.value = texReadyProgress;
-        cloudUniforms.uTexReady.value = texReadyProgress;
+      if (landLoaded && landReady < 1.0) {
+        landReady = reducedMotion ? 1.0 : Math.min(1.0, landReady + dt * 3.0);
+        earthUniforms.uLandReady.value = landReady;
+      }
+      if (topoLoaded && topoReady < 1.0) {
+        topoReady = reducedMotion ? 1.0 : Math.min(1.0, topoReady + dt * 2.8);
+        earthUniforms.uTopoReady.value = topoReady;
+      }
+      if (nightLoaded && nightReady < 1.0) {
+        nightReady = reducedMotion ? 1.0 : Math.min(1.0, nightReady + dt * 2.4);
+        earthUniforms.uNightReady.value = nightReady;
+      }
+      if (cloudLoaded && cloudReady < 1.0) {
+        cloudReady = reducedMotion ? 1.0 : Math.min(1.0, cloudReady + dt * 2.2);
+        cloudUniforms.uCloudReady.value = cloudReady;
       }
 
-      const inkActive = showInkMistRef.current;
-      cloudMesh.visible = inkActive;
+      const mistStageElapsed =
+        sceneRevealed && earthRevealedAt !== null ? clockTime - earthRevealedAt : 0;
+      const canStartMist = sceneRevealed && (reducedMotion || mistStageElapsed >= 0.45);
+      if (canStartMist && mistRevealLinear < 1.0) {
+        mistRevealLinear = reducedMotion
+          ? 1.0
+          : Math.min(1.0, mistRevealLinear + dt * 0.9);
+      }
+      const mistEase = 1 - Math.pow(1 - mistRevealLinear, 3);
+      sharedUniforms.uMistReveal.value = mistEase;
+
+      const inkActive = showInkMistRef.current && mistEase > 0.005;
+      cloudMesh.visible = inkActive && cloudLoaded;
       mistPoints.visible = inkActive;
       splashGroup.visible = inkActive;
-      weatherPoints.visible = showWeatherRef.current;
-      arcGroup.visible = showConnectionsRef.current;
+      auraMesh.visible = mistEase > 0.005;
+      weatherPoints.visible = showWeatherRef.current && mistEase > 0.005;
+      for (const lMat of orbitLineMats) {
+        lMat.opacity = 0.042 * mistEase;
+      }
+      arcGroup.visible = showConnectionsRef.current && sceneRevealed;
 
       const currentHub =
         hubsRef.current.find((h) => h.id === activeHubRef.current) ?? hubsRef.current[0];
@@ -1301,8 +1444,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       glRenderer.render(scene, camera);
       if (!firstFrameFired) {
         firstFrameFired = true;
-        setWebglReady(true);
       }
+      maybeRevealScene();
 
       if (nowMs - lastTelemetryReport > 120) {
         lastTelemetryReport = nowMs;
@@ -1329,7 +1472,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         const sy = ((-projTmp.y + 1) * 0.5) * viewHeight;
 
         const isActive = hub.id === activeHubRef.current;
-        if (facing < (isActive ? -0.05 : 0.16)) {
+        if (!sceneRevealed || facing < (isActive ? -0.05 : 0.16)) {
           pillEl.style.opacity = "0";
           pillEl.style.pointerEvents = "none";
         } else {
@@ -1367,7 +1510,11 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         !reducedMotion ||
         targetRotRef.current ||
         pulseBoostRef.current > 0.01 ||
-        (texFadeActive && texReadyProgress < 1.0)
+        (landLoaded && landReady < 1.0) ||
+        (topoLoaded && topoReady < 1.0) ||
+        (nightLoaded && nightReady < 1.0) ||
+        (cloudLoaded && cloudReady < 1.0) ||
+        (sceneRevealed && mistRevealLinear < 1.0)
       ) {
         rafId = requestAnimationFrame(renderFrame);
       }
@@ -1494,6 +1641,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
     return () => {
       disposed = true;
+      window.clearTimeout(coreSafetyTimer);
       if (rafId) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
@@ -1504,7 +1652,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       canvas.removeEventListener("pointercancel", onPointerUp);
       canvas.removeEventListener("pointerleave", onPointerLeave);
 
-      placeholderLand.dispose();
+      baseLandTex.dispose();
       placeholderTopo.dispose();
       placeholderNight.dispose();
       placeholderCloud.dispose();
@@ -1558,33 +1706,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         />
       )}
 
-      {fallbackMode && (
-        <svg
-          viewBox="0 0 600 420"
-          aria-label="水墨粒子地球矢量兜底视图"
-          className="h-full w-full text-[var(--atlas-ink)]"
-        >
-          <circle
-            cx="300"
-            cy="210"
-            r="146"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.2"
-            strokeWidth="1.2"
-          />
-          <path
-            d="M150 280 Q 290 190 465 155"
-            fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.16"
-            strokeWidth="1.2"
-          />
-          <circle cx="342" cy="186" r="4" fill="var(--atlas-cobalt)" />
-          <circle cx="266" cy="214" r="4" fill="var(--atlas-vermilion)" />
-        </svg>
-      )}
-
       {!fallbackMode &&
         regionHubs.map((hub) => {
           const hubProjects = getHubProjects(hub.id);
@@ -1625,10 +1746,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
                 aria-hidden="true"
                 className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/80"
                 style={{
-                  backgroundColor:
-                    hub.pinColor === "cobalt"
-                      ? "var(--atlas-cobalt)"
-                      : "var(--atlas-vermilion)",
+                  backgroundColor: getPinCssVar(hub.pinColor, hub.health),
                 }}
               />
               <div className="min-w-0 leading-tight">

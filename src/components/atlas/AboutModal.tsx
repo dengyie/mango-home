@@ -106,3 +106,5 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
     </AnimatePresence>
   );
 };
+
+export default AboutModal;

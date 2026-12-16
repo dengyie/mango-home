@@ -728,7 +728,7 @@ export function buildInkCloudMistParticles(
     positions[i * 3 + 1] = v.y;
     positions[i * 3 + 2] = v.z;
 
-    const shade = 0.16 + rng() * 0.38;
+    const shade = 0.42 + rng() * 0.28;
     colors[i * 3] = shade;
     colors[i * 3 + 1] = shade;
     colors[i * 3 + 2] = shade;
@@ -873,4 +873,62 @@ export function buildArcPulseData(
   }
 
   return { positions, colors, sizes, progress, arcIndices, speeds, count };
+}
+
+/**
+ * Generates a smoothed 240x120 continental height/mask grid from bundled Natural Earth RLE data
+ * so the WebGL globe renders organic watercolor landmasses on Frame 0 before high-res textures arrive.
+ */
+export function buildProceduralBaseLandGrid(): Uint8Array {
+  const atlas = decodeWorldAtlas();
+  const total = ATLAS_WIDTH * ATLAS_HEIGHT;
+  const bufA = new Float32Array(total);
+  const bufB = new Float32Array(total);
+
+  for (let i = 0; i < total; i += 1) {
+    bufA[i] = atlas[i] > 0 ? 255 : 0;
+  }
+
+  // Two separable [1, 2, 1]/4 blur passes: wraps horizontally across +/-180 deg, clamps at poles
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let r = 0; r < ATLAS_HEIGHT; r += 1) {
+      const rowOff = r * ATLAS_WIDTH;
+      for (let c = 0; c < ATLAS_WIDTH; c += 1) {
+        const cPrev = (c - 1 + ATLAS_WIDTH) % ATLAS_WIDTH;
+        const cNext = (c + 1) % ATLAS_WIDTH;
+        bufB[rowOff + c] =
+          (bufA[rowOff + cPrev] + 2 * bufA[rowOff + c] + bufA[rowOff + cNext]) * 0.25;
+      }
+    }
+    for (let r = 0; r < ATLAS_HEIGHT; r += 1) {
+      const rPrev = Math.max(0, r - 1) * ATLAS_WIDTH;
+      const rCurr = r * ATLAS_WIDTH;
+      const rNext = Math.min(ATLAS_HEIGHT - 1, r + 1) * ATLAS_WIDTH;
+      for (let c = 0; c < ATLAS_WIDTH; c += 1) {
+        bufA[rCurr + c] = (bufB[rPrev + c] + 2 * bufB[rCurr + c] + bufB[rNext + c]) * 0.25;
+      }
+    }
+  }
+
+  const grid = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) {
+    grid[i] = Math.max(0, Math.min(255, Math.round(bufA[i])));
+  }
+  return grid;
+}
+
+/**
+ * Packs the procedural base landmass grid into RGBA bytes for THREE.DataTexture (flipY = true).
+ */
+export function buildBaseLandTextureData(): Uint8Array {
+  const grid = buildProceduralBaseLandGrid();
+  const rgba = new Uint8Array(grid.length * 4);
+  for (let i = 0; i < grid.length; i += 1) {
+    const v = grid[i];
+    rgba[i * 4] = v;
+    rgba[i * 4 + 1] = v;
+    rgba[i * 4 + 2] = v;
+    rgba[i * 4 + 3] = 255;
+  }
+  return rgba;
 }

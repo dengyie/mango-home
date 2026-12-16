@@ -787,6 +787,7 @@ export const SumiInkBranch: React.FC = () => {
               alt=""
               data-sumi-branch-art
               decoding="async"
+              fetchPriority="high"
               onError={() => setImgFailed(true)}
               className="atlas-maple-sway block h-full w-full select-none object-contain object-right-top drop-shadow-[0_4px_10px_rgba(20,20,20,0.06)]"
             />

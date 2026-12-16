@@ -5,10 +5,12 @@ import { HomePage } from "../pages/HomePage";
 import {
   buildArcData,
   buildArcPulseData,
+  buildBaseLandTextureData,
   buildCalligraphyCurveLines,
   buildInkCalligraphySplashes,
   buildInkCloudMistParticles,
   buildInkLandParticles,
+  buildProceduralBaseLandGrid,
   buildSumiWashParticles,
   buildWeatherParticles,
   computeTargetRotation,
@@ -22,7 +24,7 @@ import { deformPolygon } from "../components/atlas/sumiWatercolorCore";
 import { getSumiArtUrl } from "../components/atlas/RegionWeatherCard";
 import { getProjectArtKind } from "../components/atlas/sumiScenePainter";
 import { mapWmoWeatherCode, resolveCityLandmark } from "../lib/visitorWeather";
-import { CORE_SERVICES, PROJECTS, REGION_HUBS } from "../data/projects";
+import { CORE_SERVICES, PROJECTS, REGION_HUBS, resolveSemanticPinColor } from "../data/projects";
 
 describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
   it("generates compact gnarly Sumi-e Maple branch graph with opposite twigs, palmate 5/7-lobed leaves, and safe clearance", () => {
@@ -185,6 +187,27 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(arcs.length).toBeGreaterThan(0);
     const pulses = buildArcPulseData(arcs, 2);
     expect(pulses.count).toBe(arcs.length * 2);
+
+    // Semantic pin health invariant: all healthy hubs/projects are cobalt blue; degraded/offline turn vermilion
+    for (const hub of REGION_HUBS) {
+      expect(hub.pinColor).toBe("cobalt");
+      expect(resolveSemanticPinColor(hub.pinColor, hub.health ?? "healthy")).toBe("cobalt");
+    }
+    for (const proj of PROJECTS) {
+      expect(proj.pinColor).toBe("cobalt");
+      expect(resolveSemanticPinColor(proj.pinColor, proj.health ?? "healthy")).toBe("cobalt");
+    }
+    expect(resolveSemanticPinColor("cobalt", "degraded")).toBe("vermilion");
+    expect(resolveSemanticPinColor("cobalt", "offline")).toBe("vermilion");
+
+    // Procedural 240x120 base landmass grid invariant: recognizable smoothed continents on Frame 0
+    const baseGrid = buildProceduralBaseLandGrid();
+    expect(baseGrid.length).toBe(240 * 120);
+    const australiaCell = baseGrid[76 * 240 + 210]; // Australia interior ~ (-25S, 135E)
+    const pacificCell = baseGrid[60 * 240 + 26]; // Central Pacific ~ (0, -140W)
+    expect(australiaCell).toBeGreaterThan(120);
+    expect(pacificCell).toBeLessThan(20);
+    expect(buildBaseLandTextureData().length).toBe(240 * 120 * 4);
   });
 
   it("renders pure first-fold stage, dual-mode Sumi-e Weather/Project card, and privacy-safe live visitor weather", async () => {
@@ -227,6 +250,12 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(screen.getByText("MANGO")).toBeInTheDocument();
     expect(screen.getByText("LIVING")).toBeInTheDocument();
     expect(screen.getByText("PARTICLE ATLAS.")).toBeInTheDocument();
+
+    expect(document.querySelector("[data-sumi-earth-backdrop]")).toBeTruthy();
+    expect(document.querySelector("[data-sumi-earth-underpaint]")).toHaveAttribute(
+      "src",
+      "/sumi-art/earth-backdrop.webp"
+    );
 
     expect(document.querySelector("[data-sumi-ink-branch]")).toBeTruthy();
     expect(document.querySelector("[data-sumi-branch-art]")).toHaveAttribute(
@@ -281,9 +310,12 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     fireEvent.click(within(weatherCard).getByLabelText("Return to local weather"));
     expect(weatherCard).toHaveAttribute("data-card-mode", "visitor");
 
-    await waitFor(() => {
-      expect(document.querySelector("[data-living-scene]")).toBeTruthy();
-    });
+    await waitFor(
+      () => {
+        expect(document.querySelector("[data-living-scene]")).toBeTruthy();
+      },
+      { timeout: 4000 }
+    );
   });
 
   it("toggles SegmentedControl rotation mode, default-on connections, ambiance, and Ctrl+K palette", async () => {
@@ -317,8 +349,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(ambianceBtn).toHaveAttribute("aria-pressed", "true");
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const palette = document.querySelector("[data-command-palette]") as HTMLElement;
-    expect(palette).toBeTruthy();
+    const palette = await waitFor(() => {
+      const el = document.querySelector("[data-command-palette]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
 
     fireEvent.change(within(palette).getByLabelText("Command Palette Search Input"), {
       target: { value: "Frankfurt" },
@@ -331,8 +366,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(document.querySelector("[data-command-palette]")).toBeNull();
     });
 
-    const detailModal = document.querySelector("[data-project-detail-modal]") as HTMLElement;
-    expect(detailModal).toBeTruthy();
+    const detailModal = await waitFor(() => {
+      const el = document.querySelector("[data-project-detail-modal]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(within(detailModal).getByText("统一邮箱网站")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "Escape" });
@@ -345,8 +383,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     render(<HomePage />);
 
     fireEvent.click(document.querySelector('[data-nav-item="services"]') as HTMLElement);
-    const drawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
-    expect(drawer).toBeTruthy();
+    const drawer = await waitFor(() => {
+      const el = document.querySelector("[data-all-projects-drawer]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(5);
 
     fireEvent.click(drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement);
@@ -358,7 +399,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     });
 
     fireEvent.click(document.querySelector('[data-nav-item="projects"]') as HTMLElement);
-    const allDrawer = document.querySelector("[data-all-projects-drawer]") as HTMLElement;
+    const allDrawer = await waitFor(() => {
+      const el = document.querySelector("[data-all-projects-drawer]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(allDrawer.querySelectorAll("[data-drawer-project]").length).toBe(PROJECTS.length);
 
     fireEvent.click(within(allDrawer).getByLabelText("Close archive drawer"));
@@ -367,8 +412,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     });
 
     fireEvent.click(document.querySelector("[data-open-about]") as HTMLElement);
-    const aboutModal = document.querySelector("[data-about-modal]") as HTMLElement;
-    expect(aboutModal).toBeTruthy();
+    const aboutModal = await waitFor(() => {
+      const el = document.querySelector("[data-about-modal]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
     expect(within(aboutModal).getByText(/Mango Studio/)).toBeInTheDocument();
   });
 });

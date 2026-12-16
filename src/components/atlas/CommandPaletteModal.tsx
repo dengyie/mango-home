@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { PROJECTS, type ProjectItem } from "../../data/projects";
+import { getPinCssVar, PROJECTS, type ProjectItem } from "../../data/projects";
 import { UiIcon } from "../awesome-ui/UiIcon";
 
 export interface CommandPaletteModalProps {
@@ -140,12 +140,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                             aria-hidden="true"
                             className="h-2 w-2 shrink-0 rounded-full"
                             style={{
-                              backgroundColor:
-                                item.pinColor === "vermilion"
-                                  ? "var(--atlas-vermilion)"
-                                  : item.pinColor === "cobalt"
-                                    ? "var(--atlas-cobalt)"
-                                    : "var(--atlas-gold)",
+                              backgroundColor: getPinCssVar(item.pinColor, item.health),
                             }}
                           />
                           <span className="font-atlas-mono text-[11px] text-[var(--atlas-ink-3)]">
@@ -180,3 +175,5 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     </AnimatePresence>
   );
 };
+
+export default CommandPaletteModal;

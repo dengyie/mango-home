@@ -2,6 +2,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   getHubProjects,
+  getPinCssVar,
+  resolveSemanticPinColor,
   type ProjectItem,
   type RegionHub,
   type WeatherKind,
@@ -111,7 +113,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       return {
         mode: "project",
         artKind: getProjectArtKind(activeProject.id),
-        pinColor: activeProject.pinColor,
+        pinColor: resolveSemanticPinColor(activeProject.pinColor, activeProject.health),
       };
     }
     if (activeHub) {
@@ -337,12 +339,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                   aria-hidden="true"
                   className="h-2 w-2 shrink-0 rounded-full"
                   style={{
-                    backgroundColor:
-                      activeProject.pinColor === "cobalt"
-                        ? "var(--atlas-cobalt)"
-                        : activeProject.pinColor === "gold"
-                          ? "var(--atlas-amber)"
-                          : "var(--atlas-vermilion)",
+                    backgroundColor: getPinCssVar(activeProject.pinColor, activeProject.health),
                   }}
                 />
                 <span className="truncate">
@@ -418,10 +415,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
                     aria-hidden="true"
                     className="h-2 w-2 shrink-0 rounded-full"
                     style={{
-                      backgroundColor:
-                        activeHub.pinColor === "cobalt"
-                          ? "var(--atlas-cobalt)"
-                          : "var(--atlas-vermilion)",
+                      backgroundColor: getPinCssVar(activeHub.pinColor, activeHub.health),
                     }}
                   />
                 ) : (
