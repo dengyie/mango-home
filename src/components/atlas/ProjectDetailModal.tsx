@@ -19,7 +19,11 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
   useEffect(() => {
     if (!project) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (document.querySelector("[data-command-palette]")) return;
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -37,7 +41,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
           aria-modal="true"
           aria-label={project.name}
           data-project-detail-modal
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -68,6 +72,12 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                   <span>NODE {project.index}</span>
                   <span>·</span>
                   <span>{project.category}</span>
+                  {typeof project.stars === "number" && project.stars > 0 && (
+                    <>
+                      <span>·</span>
+                      <span className="text-[var(--atlas-gold-deep)]">{project.stars} STARS</span>
+                    </>
+                  )}
                 </div>
                 <h2 className="font-editorial-serif mt-1.5 text-2xl font-medium text-[var(--atlas-ink)]">
                   {project.name}
@@ -91,6 +101,28 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
               <p className="text-sm leading-relaxed text-[var(--atlas-ink)]">
                 {project.description}
               </p>
+
+              {project.architectureHighlights && project.architectureHighlights.length > 0 && (
+                <div
+                  data-project-architecture
+                  className="rounded-xl border border-[var(--atlas-line)] bg-[var(--atlas-bg)]/75 px-3.5 py-2.5"
+                >
+                  <p className="font-atlas-mono text-[9.5px] font-semibold uppercase tracking-[0.15em] text-[var(--atlas-gold-deep)]">
+                    ARCHITECTURE &amp; VERIFIED HIGHLIGHTS
+                  </p>
+                  <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-[var(--atlas-ink-2)]">
+                    {project.architectureHighlights.map((hl) => (
+                      <li key={hl} className="flex items-start gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--atlas-cobalt)]"
+                        />
+                        <span>{hl}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-1.5">
                 {project.tags.map((tag) => (
@@ -153,7 +185,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
                     </a>
                   ) : (
                     <span className="font-atlas-mono rounded border border-dashed border-[var(--atlas-line-strong)] px-3 py-1.5 text-[10px] uppercase tracking-wider text-[var(--atlas-ink-3)]">
-                      PRIVATE / REPO-ONLY
+                      {project.repo ? "SELF-HOSTED / OSS" : "PRIVATE NODE"}
                     </span>
                   )}
                 </div>

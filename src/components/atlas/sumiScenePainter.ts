@@ -49,6 +49,8 @@ export type SumiCardSceneSpec =
 export function getProjectArtKind(projectId: string): ProjectArtKind {
   switch (projectId) {
     case "mango-api":
+    case "zcode-hub":
+    case "cnb2api":
     case "pan-router":
       return "gateway";
     case "one-mail":
@@ -57,10 +59,14 @@ export function getProjectArtKind(projectId: string): ProjectArtKind {
       return "lighthouse";
     case "mango-hub":
     case "cf-doh":
+    case "tetherly":
+    case "tether-pool":
       return "mesh";
     case "agent-fleet":
     case "decidex":
     case "phone-playwright":
+    case "awesome-skills":
+    case "slidex":
       return "agents";
     case "open-pet":
       return "companion";

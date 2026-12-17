@@ -106,7 +106,7 @@ export const FirstFoldScrollCue: React.FC<FirstFoldScrollCueProps> = ({
       data-atlas-scroll-cue
       onClick={onScrollNext}
       aria-label="Scroll down to unroll flagship works"
-      className="group pointer-events-auto hidden items-center gap-2 rounded-full px-2 py-1 text-left transition-colors hover:text-[var(--atlas-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] lg:absolute lg:bottom-[72px] lg:left-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-30 lg:inline-flex xl:bottom-[76px]"
+      className="group pointer-events-auto hidden items-center gap-2 rounded-full px-2 py-1 text-left transition-colors hover:text-[var(--atlas-ink)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] lg:absolute lg:bottom-[68px] lg:right-[clamp(1.1rem,2.4vw,2.75rem)] lg:z-30 lg:inline-flex xl:bottom-[74px]"
     >
       <span
         aria-hidden="true"

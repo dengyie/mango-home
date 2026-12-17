@@ -35,13 +35,15 @@ if (hexViolations.length > 0) {
   process.exit(1);
 }
 
-// 2. Zero emojis in source data, pages, layout, and README
+// 2. Zero emojis in source data, components, pages, layout, README, and AGENTS.md
 const emojiTargets = [
   ...collectFiles(path.join(ROOT_DIR, "src/data"), [".ts"]),
+  ...collectFiles(path.join(ROOT_DIR, "src/components"), [".ts", ".tsx"]),
   ...collectFiles(path.join(ROOT_DIR, "src/pages"), [".tsx"]),
   ...collectFiles(path.join(ROOT_DIR, "src/layout"), [".tsx"]),
   path.join(ROOT_DIR, "README.md"),
-];
+  path.join(ROOT_DIR, "AGENTS.md"),
+].filter((p) => fs.existsSync(p));
 const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
 const emojiHits = [];
 for (const file of emojiTargets) {
@@ -73,4 +75,50 @@ for (const token of forbidden) {
   }
 }
 
-console.log(`[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items)`);
+// 4. Song-Dynasty Earth Shader & Deferred Layer Anti-Washout Guardrails
+const globeSceneSrc = fs.readFileSync(
+  path.join(ROOT_DIR, "src/components/globe/LivingAtlasScene.tsx"),
+  "utf8"
+);
+const earthFragMatch = globeSceneSrc.match(
+  /const EARTH_SURFACE_FRAGMENT\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
+);
+if (!earthFragMatch) {
+  console.error("[hygiene] Missing EARTH_SURFACE_FRAGMENT in LivingAtlasScene.tsx");
+  process.exit(1);
+}
+const earthFrag = earthFragMatch[1];
+if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFrag) || /flyingWhite|xuanClear/.test(earthFrag)) {
+  console.error(
+    "[hygiene] Regression blocked: EARTH_SURFACE_FRAGMENT must never mix paperCol/cloud veil over landCol (causes post-load gray continent washout)."
+  );
+  process.exit(1);
+}
+if (!earthFrag.includes("oceanAlpha * (1.0 - landMask)")) {
+  console.error(
+    "[hygiene] Regression blocked: oceanAlpha cloud wisps must stay strictly masked by (1.0 - landMask)."
+  );
+  process.exit(1);
+}
+const mistVertMatch = globeSceneSrc.match(
+  /const MIST_VERTEX_SHADER\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
+);
+if (!mistVertMatch || !mistVertMatch[1].includes("limbRim")) {
+  console.error(
+    "[hygiene] Regression blocked: MIST_VERTEX_SHADER must remain confined to grazing limbRim (zero front-hemisphere smoke blanket)."
+  );
+  process.exit(1);
+}
+if (
+  !globeSceneSrc.includes("cloudMesh.visible = false") ||
+  !globeSceneSrc.includes("auraMesh.visible = false")
+) {
+  console.error(
+    "[hygiene] Regression blocked: full-sphere cloudMesh/auraMesh blankets must remain disabled over Song watercolor continents."
+  );
+  process.exit(1);
+}
+
+console.log(
+  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, shader anti-washout invariants verified)`
+);

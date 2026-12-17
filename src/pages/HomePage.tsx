@@ -81,6 +81,7 @@ export const HomePage: React.FC = () => {
   const tetherOriginDotRef = useRef<SVGCircleElement | null>(null);
   const tetherTargetDotRef = useRef<SVGCircleElement | null>(null);
   const tetherTargetRingRef = useRef<SVGCircleElement | null>(null);
+  const lastTetherPtRef = useRef<LivingTetherProjection | null>(null);
 
   const [paperTone, setPaperTone] = useState<"rice" | "ivory">("rice");
   const [visitorWeather, setVisitorWeather] = useState<VisitorWeatherData>(
@@ -159,6 +160,16 @@ export const HomePage: React.FC = () => {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const anyModalOpen = drawerOpen || cmdkOpen || Boolean(selectedProject) || aboutOpen;
+  useEffect(() => {
+    if (typeof document === "undefined" || !anyModalOpen) return undefined;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+    };
+  }, [anyModalOpen]);
 
   // Zero-re-render 60 FPS Scroll Choreography Controller
   useEffect(() => {
@@ -240,6 +251,7 @@ export const HomePage: React.FC = () => {
         lastElevated = snap.hud.headerElevated;
         setHeaderElevated(snap.hud.headerElevated);
       }
+      syncTetherSvgDomRef.current();
     };
 
     const tick = (nowMs: number) => {
@@ -336,23 +348,11 @@ export const HomePage: React.FC = () => {
     }
   }, []);
 
-  // Orient globe smoothly to the spotlighted flagship city whenever entering Act 02
-  useEffect(() => {
-    if (activeActId === "act-02") {
-      flyToCoordinates(
-        act2SpotlightProject.coordinates.lat,
-        act2SpotlightProject.coordinates.lng,
-        false
-      );
-    } else if (tetherSvgRef.current) {
-      tetherSvgRef.current.style.opacity = "0";
-    }
-  }, [activeActId, act2SpotlightProject, flyToCoordinates]);
-
-  const handleTetherProject = useCallback((pt: LivingTetherProjection) => {
+  const syncTetherSvgDom = useCallback(() => {
     const svg = tetherSvgRef.current;
     const cardEl = act2CardAnchorRef.current;
-    if (!svg || !cardEl || activeActIdRef.current !== "act-02" || !pt.visible) {
+    const pt = lastTetherPtRef.current;
+    if (!svg || !cardEl || !pt || activeActIdRef.current !== "act-02" || !pt.visible) {
       if (svg) svg.style.opacity = "0";
       return;
     }
@@ -401,11 +401,35 @@ export const HomePage: React.FC = () => {
     svg.style.opacity = alpha.toFixed(3);
   }, []);
 
+  const syncTetherSvgDomRef = useRef(syncTetherSvgDom);
+  syncTetherSvgDomRef.current = syncTetherSvgDom;
+
+  // Orient globe smoothly to the spotlighted flagship city (+11 deg camera-facing yaw bias for +1.14 right-shifted globe)
+  useEffect(() => {
+    if (activeActId === "act-02") {
+      flyToCoordinates(
+        act2SpotlightProject.coordinates.lat,
+        act2SpotlightProject.coordinates.lng + 11,
+        false
+      );
+    } else if (tetherSvgRef.current) {
+      tetherSvgRef.current.style.opacity = "0";
+    }
+  }, [activeActId, act2SpotlightProject, flyToCoordinates]);
+
+  const handleTetherProject = useCallback(
+    (pt: LivingTetherProjection) => {
+      lastTetherPtRef.current = pt;
+      syncTetherSvgDom();
+    },
+    [syncTetherSvgDom]
+  );
+
   const handleFocusAct2Project = useCallback(
     (project: ProjectItem) => {
       setAct2SpotlightId(project.id);
       setUserHubId(project.regionHub);
-      flyToCoordinates(project.coordinates.lat, project.coordinates.lng, true);
+      flyToCoordinates(project.coordinates.lat, project.coordinates.lng + 11, true);
     },
     [flyToCoordinates]
   );

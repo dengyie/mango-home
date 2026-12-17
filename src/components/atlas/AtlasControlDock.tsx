@@ -1,4 +1,5 @@
 import React, { useCallback } from "react";
+import { PROJECTS } from "../../data/projects";
 import { SegmentedControl, type SegmentOption } from "../awesome-ui/SegmentedControl";
 import { UiIcon } from "../awesome-ui/UiIcon";
 
@@ -166,7 +167,7 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
           onClick={onExploreAll}
           className="inline-flex items-center gap-1.5 rounded-full bg-[var(--atlas-ink)] px-3.5 py-1.5 text-[11px] font-medium text-[var(--atlas-bg)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)]"
         >
-          <span>探索全部 16 个项目 ↗</span>
+          <span>探索全部 {PROJECTS.length} 个项目 ↗</span>
         </button>
       </div>
 
@@ -190,7 +191,7 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
             <UiIcon name="mail" size={14} />
           </a>
           <a
-            href="https://share.mangoqwq.com/blog/"
+            href="https://blog.mangoqwq.com"
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Read technical blog"

@@ -13,7 +13,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (document.querySelector("[data-command-palette]")) return;
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -27,7 +31,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
           aria-modal="true"
           aria-label="About Mango"
           data-about-modal
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
         >
           <motion.div
             initial={{ opacity: 0 }}
@@ -64,15 +68,41 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
               </button>
             </div>
 
-            <div className="mt-4 space-y-4 text-sm leading-relaxed text-[var(--atlas-ink-2)]">
-              <p>
-                从航天系统研究与亿级移动客户端架构出发，现专注于 AI Agent 编排控制面、多模态协议网关、分布式轻量基础设施以及高质感前端工程。
+            <div className="mt-4 space-y-3.5 text-sm leading-relaxed text-[var(--atlas-ink-2)]">
+              <p className="font-atlas-mono text-xs text-[var(--atlas-ink)]">
+                learning, living, loving · 只写自己平时真正需要用的东西
               </p>
               <p>
-                这幅 <strong className="font-semibold text-[var(--atlas-ink)]">Digital Atlas</strong> 以脱敏地理拓扑的方式，串联起散落于全球边缘节点与自建集群之间的 16 个核心开源项目与在线系统。
+                热衷折腾多协议 LLM 网关（<strong className="font-semibold text-[var(--atlas-ink)]">MangoApi / ZCodeHub / CNB2API</strong>）、零信任多机 Agent 控制面（<strong className="font-semibold text-[var(--atlas-ink)]">AgentFleet v6</strong>）、端到端加密跨端网络（<strong className="font-semibold text-[var(--atlas-ink)]">Tetherly / TetherPool / CfDoH</strong>）以及确定性跨平台自动化工具链。
+              </p>
+              <p>
+                重度 Linux / VPS 自托管玩家与 Cloudflare 边缘计算实践者；这幅 <strong className="font-semibold text-[var(--atlas-ink)]">Living Atlas</strong> 以宋代水墨地理拓扑，串联起 GitHub 上 50+ 开源仓库中的 22 个代表性在线系统与核心基座。
               </p>
 
-              <div className="grid grid-cols-1 gap-2 border-t border-[var(--atlas-line)] pt-4 sm:grid-cols-3">
+              <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--atlas-line)] bg-[var(--atlas-bg)]/70 px-3 py-2.5 text-center">
+                <div>
+                  <p className="font-display-sans text-base font-bold text-[var(--atlas-ink)]">29.6k+</p>
+                  <p className="font-atlas-mono text-[9.5px] uppercase tracking-wider text-[var(--atlas-ink-3)]">Contributions</p>
+                </div>
+                <div>
+                  <p className="font-display-sans text-base font-bold text-[var(--atlas-ink)]">50+</p>
+                  <p className="font-atlas-mono text-[9.5px] uppercase tracking-wider text-[var(--atlas-ink-3)]">Public Repos</p>
+                </div>
+                <div>
+                  <p className="font-display-sans text-base font-bold text-[var(--atlas-ink)]">640+</p>
+                  <p className="font-atlas-mono text-[9.5px] uppercase tracking-wider text-[var(--atlas-ink-3)]">GitHub Stars</p>
+                </div>
+              </div>
+
+              <div className="font-atlas-mono flex flex-wrap gap-1.5 text-[10px] text-[var(--atlas-ink-2)]">
+                {["Go", "Rust", "Python", "TypeScript", "Kotlin", "React / Vue", "CF Workers", "Playwright", "EasyTier"].map((tech) => (
+                  <span key={tech} className="rounded border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)] px-2 py-0.5">
+                    {tech}
+                  </span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 border-t border-[var(--atlas-line)] pt-3.5 sm:grid-cols-3">
                 <a
                   href="https://github.com/dengyie"
                   target="_blank"
@@ -83,7 +113,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ open, onClose }) => {
                   <UiIcon name="external-link" size={11} />
                 </a>
                 <a
-                  href="https://share.mangoqwq.com/blog/"
+                  href="https://blog.mangoqwq.com"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="font-atlas-mono flex items-center justify-between rounded border border-[var(--atlas-line)] bg-[var(--atlas-surface-solid)] px-3 py-2 text-[11px] text-[var(--atlas-ink)] hover:border-[var(--atlas-gold)]"

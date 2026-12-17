@@ -47,7 +47,10 @@ export const AllProjectsDrawer: React.FC<AllProjectsDrawerProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (document.querySelector("[data-command-palette], [data-project-detail-modal], [data-about-modal]")) return;
+        onClose();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -260,13 +263,24 @@ export const AllProjectsDrawer: React.FC<AllProjectsDrawerProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            onClose();
                             onSelectProject(item);
                           }}
                           className="font-atlas-mono rounded px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--atlas-ink-2)] underline underline-offset-4 hover:text-[var(--atlas-ink)]"
                         >
                           DETAIL
                         </button>
+                        {item.repo && (
+                          <a
+                            href={item.repo}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${item.englishName} GitHub repository`}
+                            className="font-atlas-mono inline-flex items-center gap-1 rounded border border-[var(--atlas-line-strong)] bg-[var(--atlas-surface-solid)] px-2 py-1 text-[10px] uppercase tracking-wider text-[var(--atlas-ink)] hover:border-[var(--atlas-ink)]"
+                          >
+                            <UiIcon name="code" size={10} />
+                            <span>{item.stars && item.stars >= 10 ? `${item.stars} STARS` : "REPO"}</span>
+                          </a>
+                        )}
                         {item.url && (
                           <a
                             href={item.url}

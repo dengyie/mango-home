@@ -190,9 +190,9 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     vec3 viewDir = normalize(vViewNormal);
     float ndotv = clamp(viewDir.z, 0.0, 1.0);
 
-    // 1. Razor-sharp unwarped geography (keeps islands, peninsulas & bays crisp and 1:1 aligned with coastal city lights)
+    // 1. Razor-sharp unwarped geography (1:1 aligned coastlines, islands & coastal megacities)
     float landRaw = sampleLandMask(vUv);
-    vec2 dLand = vec2(0.0019, 0.0038);
+    vec2 dLand = vec2(0.0022, 0.0044);
     float landBlur = (
       sampleLandMask(vUv + vec2(dLand.x, 0.0)) +
       sampleLandMask(vUv - vec2(dLand.x, 0.0)) +
@@ -200,82 +200,80 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
       sampleLandMask(vUv - vec2(0.0, dLand.y))
     ) * 0.25;
 
-    float drift = uMotion > 0.5 ? sin(uTime * 0.08) * 0.015 : 0.0;
-    float w1 = fbm4(vLocalPos * 3.3 + vec3(1.1 + drift, -0.7, 0.4)) - 0.5;
-    float w2 = fbm4(vLocalPos * 3.3 + vec3(-2.3, 1.9 + drift, -1.2)) - 0.5;
-    vec3 warpedPos = vLocalPos + vec3(w1 * 0.21, w2 * 0.21, (w1 - w2) * 0.15);
+    float drift = uMotion > 0.5 ? sin(uTime * 0.07) * 0.014 : 0.0;
+    float w1 = fbm4(vLocalPos * 3.1 + vec3(1.1 + drift, -0.7, 0.4)) - 0.5;
+    float w2 = fbm4(vLocalPos * 3.1 + vec3(-2.3, 1.9 + drift, -1.2)) - 0.5;
+    vec3 warpedPos = vLocalPos + vec3(w1 * 0.22, w2 * 0.22, (w1 - w2) * 0.16);
 
-    float washMacro = fbm4(warpedPos * 3.6);
-    float washMid = fbm4(warpedPos * 8.6 + vec3(1.7, -1.1, 0.6));
-    float brushFiber = fbm4(vLocalPos * 22.0 + vec3(-0.8, 1.4, 0.5));
-    float paperTooth = noise3(vLocalPos * 54.0);
+    float washMacro = fbm4(warpedPos * 3.2);
+    float washMid = fbm4(warpedPos * 7.4 + vec3(1.7, -1.1, 0.6));
+    float brushFiber = fbm4(vLocalPos * 18.0 + vec3(-0.8, 1.4, 0.5));
+    float paperTooth = noise3(vLocalPos * 48.0);
 
-    float landMask = smoothstep(0.37, 0.61, landRaw + (brushFiber - 0.5) * 0.042);
+    float landMask = smoothstep(0.36, 0.62, landRaw + (brushFiber - 0.5) * 0.042);
 
-    // 2. Directional 3D Shanshui Topographic Relief (山脊皴擦立体光影: crisp Himalayas/Kunlun/Alps ridges + bright valleys)
-    vec2 dTopo = vec2(0.0018, 0.0036);
-    float tE = sampleTopo(vUv + vec2(dTopo.x, 0.0));
-    float tW = sampleTopo(vUv - vec2(dTopo.x, 0.0));
-    float tN = sampleTopo(vUv + vec2(0.0, dTopo.y));
-    float tS = sampleTopo(vUv - vec2(0.0, dTopo.y));
+    // 2. Broad Pooled Shanshui Elevation + Gentle Directional Mountain Relief (zero sharp contour worms!)
+    float tC = sampleTopo(vUv);
+    vec2 dT1 = vec2(0.0036, 0.0072);
+    vec2 dT2 = vec2(0.0090, 0.0180);
+    float tE = sampleTopo(vUv + vec2(dT1.x, 0.0));
+    float tW = sampleTopo(vUv - vec2(dT1.x, 0.0));
+    float tN = sampleTopo(vUv + vec2(0.0, dT1.y));
+    float tS = sampleTopo(vUv - vec2(0.0, dT1.y));
+    float tWide = (
+      sampleTopo(vUv + dT2) +
+      sampleTopo(vUv - dT2) +
+      sampleTopo(vUv + vec2(dT2.x, -dT2.y)) +
+      sampleTopo(vUv + vec2(-dT2.x, dT2.y))
+    ) * 0.25;
+    float tPool = tC * 0.20 + (tE + tW + tN + tS) * 0.05 + tWide * 0.60;
 
-    float slopeSE = clamp(((tN - tS) * 0.74 + (tW - tE) * 0.68) * 4.2, -0.48, 0.76);
-    float ridgeCrest = clamp((abs(tE - tW) + abs(tN - tS)) * 3.5, 0.0, 0.82);
+    float elevWash = sqrt(clamp(tPool, 0.0, 1.0)) * (0.52 + 0.48 * washMacro);
+    float slopeSE = clamp(((tN - tS) * 0.72 + (tW - tE) * 0.66) * 2.3, -0.24, 0.46);
 
-    // 3. Full Five-Tone Song Pine-Soot Watercolor (焦浓重淡清 — crisp wet-edge rings, ZERO cloudy mid-gray washout!)
-    float rawWash = washMacro * 0.48 + washMid * 0.52;
-    float washS = smoothstep(0.27, 0.74, rawWash);
+    // 3. Cohesive Five-Tone Song Pine-Soot Watercolor Body (matches earth-backdrop.webp, zero chalky holes!)
+    float rawWash = washMacro * 0.52 + washMid * 0.48;
+    float washS = smoothstep(0.18, 0.80, rawWash);
+    float puddleEdge = smoothstep(0.46, 0.54, rawWash) * (1.0 - smoothstep(0.54, 0.64, rawWash)) * 0.13;
 
     float coastRim =
-      smoothstep(0.42, 0.82, landRaw) *
-      (1.0 - smoothstep(0.52, 0.90, landBlur)) *
-      (0.22 + 0.78 * washS);
-
-    float waterRing =
-      smoothstep(0.38, 0.44, rawWash) * (1.0 - smoothstep(0.44, 0.51, rawWash)) * 0.19 +
-      smoothstep(0.58, 0.64, rawWash) * (1.0 - smoothstep(0.64, 0.70, rawWash)) * 0.23;
+      smoothstep(0.40, 0.82, landRaw) *
+      (1.0 - smoothstep(0.54, 0.93, landBlur)) *
+      (0.32 + 0.68 * washS);
 
     float inkDensity = clamp(
-      washS * 0.70 +
-      max(0.0, slopeSE) * 0.64 +
-      ridgeCrest * 0.36 +
-      coastRim * 0.32 +
-      waterRing +
+      0.16 +
+      washS * 0.59 +
+      puddleEdge +
+      elevWash * 0.50 +
+      max(0.0, slopeSE) * 0.36 +
+      coastRim * 0.22 +
       (brushFiber - 0.5) * 0.20 +
-      (paperTooth - 0.5) * 0.08 -
-      max(0.0, -slopeSE) * 0.28,
-      0.0,
-      1.18
+      (paperTooth - 0.5) * 0.06 -
+      max(0.0, -slopeSE) * 0.16,
+      0.06,
+      1.16
     );
 
-    vec3 xuanClear = vec3(0.896, 0.886, 0.866);
-    vec3 paleSumi = vec3(0.728, 0.715, 0.693);
-    vec3 midSumi = vec3(0.488, 0.474, 0.452);
-    vec3 denseSumi = vec3(0.288, 0.277, 0.261);
-    vec3 charredSumi = vec3(0.132, 0.126, 0.118);
+    vec3 mistSumi = vec3(0.715, 0.702, 0.678);
+    vec3 lightSumi = vec3(0.542, 0.528, 0.504);
+    vec3 midSumi = vec3(0.372, 0.360, 0.342);
+    vec3 denseSumi = vec3(0.226, 0.218, 0.205);
+    vec3 charredSumi = vec3(0.125, 0.119, 0.111);
 
-    vec3 landCol = mix(xuanClear, paleSumi, smoothstep(0.14, 0.36, inkDensity));
-    landCol = mix(landCol, midSumi, smoothstep(0.35, 0.59, inkDensity));
-    landCol = mix(landCol, denseSumi, smoothstep(0.58, 0.82, inkDensity));
-    landCol = mix(landCol, charredSumi, smoothstep(0.80, 1.05, inkDensity));
+    vec3 landCol = mix(mistSumi, lightSumi, smoothstep(0.16, 0.40, inkDensity));
+    landCol = mix(landCol, midSumi, smoothstep(0.38, 0.63, inkDensity));
+    landCol = mix(landCol, denseSumi, smoothstep(0.61, 0.85, inkDensity));
+    landCol = mix(landCol, charredSumi, smoothstep(0.83, 1.07, inkDensity));
 
-    // Restrained flying-white (飞白) openings strictly in dry basins & high Arctic margin
-    float inlandMask = smoothstep(0.62, 0.94, landBlur);
-    float flyingWhite =
-      inlandMask *
-      smoothstep(0.74, 0.92, (1.0 - washS) * 0.68 + (1.0 - brushFiber) * 0.32) *
-      (1.0 - clamp(ridgeCrest * 1.5, 0.0, 1.0));
-    float arcticFade = smoothstep(0.85, 0.96, abs(vLocalPos.y) + (washMacro - 0.5) * 0.11);
-    landCol = mix(
-      landCol,
-      vec3(0.936, 0.927, 0.910),
-      clamp(flyingWhite * 0.44 + arcticFade * 0.80, 0.0, 0.85)
-    );
+    // FBM-fingered high-Arctic brush break ONLY above ~57 deg latitude (keeps Europe/Mongolia/NE China crisp!)
+    float highLatMist = smoothstep(0.83, 0.97, abs(vLocalPos.y) + (washMacro - 0.5) * 0.24 + (washMid - 0.5) * 0.10);
+    landCol = mix(landCol, vec3(0.865, 0.855, 0.835), highLatMist * 0.72);
 
-    // 4. Broad Multi-Radius Amber-Gold Coastal City Blooms (流金灯火，绝不被云雾灰层冲淡)
+    // 4. Desert-Safe Warm Amber-Gold Coastal City Blooms (rejects Sahara/Outback sand baseline ~0.07)
     vec3 nightC = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
-    vec2 dn1 = vec2(0.0029, 0.0058);
-    vec2 dn2 = vec2(0.0072, 0.0130);
+    vec2 dn1 = vec2(0.0028, 0.0056);
+    vec2 dn2 = vec2(0.0068, 0.0124);
     vec3 nightMid = (
       texture2D(uNightTex, wrapEquirect(vUv + vec2(dn1.x, 0.0))).rgb +
       texture2D(uNightTex, wrapEquirect(vUv - vec2(dn1.x, 0.0))).rgb +
@@ -288,44 +286,51 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
       texture2D(uNightTex, wrapEquirect(vUv + vec2(dn2.x, -dn2.y))).rgb +
       texture2D(uNightTex, wrapEquirect(vUv + vec2(-dn2.x, dn2.y))).rgb
     ) * 0.25;
-    vec3 nightHalo = nightC * 0.18 + nightMid * 0.44 + nightWide * 0.38;
 
-    float cityCoreRaw = max(0.0, (nightC.r * 0.72 + nightC.g * 0.28) - 0.056);
-    float cityHaloRaw = max(0.0, (nightHalo.r * 0.72 + nightHalo.g * 0.28) - 0.054);
-    float habitable = (1.0 - smoothstep(0.82, 0.93, abs(vLocalPos.y))) * uNightReady;
+    float cLum = max(0.0, (nightC.r * 0.72 + nightC.g * 0.28) - 0.104);
+    float mLum = max(0.0, (nightMid.r * 0.72 + nightMid.g * 0.28) - 0.098);
+    float wLum = max(0.0, (nightWide.r * 0.72 + nightWide.g * 0.28) - 0.094);
+    float cityHaloRaw = cLum * 0.22 + mLum * 0.46 + wLum * 0.32;
+
+    float habitable = (1.0 - smoothstep(0.84, 0.94, abs(vLocalPos.y))) * uNightReady;
     float twinkle = uMotion > 0.5 ? (0.93 + 0.07 * sin(uTime * 1.4 + vUv.x * 72.0 + vUv.y * 42.0)) : 1.0;
 
-    float cityWash = smoothstep(0.008, 0.11, cityHaloRaw) * landMask * habitable;
-    float cityCore = smoothstep(0.042, 0.20, cityCoreRaw) * landMask * habitable * twinkle;
+    float cityWash = smoothstep(0.004, 0.082, cityHaloRaw) * landMask * habitable;
+    float cityCore = smoothstep(0.014, 0.140, cLum) * landMask * habitable * twinkle;
 
-    vec3 ochreWash = vec3(0.88, 0.70, 0.42);
-    vec3 goldAmber = vec3(0.99, 0.85, 0.55);
-    vec3 ivoryGlow = vec3(1.00, 0.97, 0.86);
-    landCol = mix(landCol, ochreWash, clamp(cityWash * 0.80, 0.0, 0.82));
-    landCol = mix(landCol, goldAmber, clamp(cityCore * 0.88, 0.0, 0.90));
-    landCol = clamp(landCol + ivoryGlow * (pow(cityCore, 1.2) * 0.35), 0.0, 1.0);
+    vec3 ochreWash = vec3(0.86, 0.69, 0.42);
+    vec3 goldAmber = vec3(0.99, 0.86, 0.56);
+    vec3 ivoryGlow = vec3(1.00, 0.97, 0.87);
+    landCol = mix(landCol, ochreWash, clamp(cityWash * 0.82, 0.0, 0.84));
+    landCol = mix(landCol, goldAmber, clamp(cityCore * 0.90, 0.0, 0.92));
+    landCol = clamp(landCol + ivoryGlow * (pow(cityCore, 1.15) * 0.38), 0.0, 1.0);
 
-    // 5. Feathery Ocean-Only Watercolor Cloud Wisps near Outer Sphere Rim (ZERO cloud bleach over land!)
+    // 5. Atmospheric Ocean-Only Sumi Cloud Wisps cradling 3D curvature (FBM-broken outer edge, zero circular ring!)
     float cloudDrift = uMotion > 0.5 ? uTime * 0.0024 : 0.0;
-    vec2 cUv1 = wrapEquirect(vec2(vUv.x + cloudDrift + w1 * 0.006, vUv.y + w2 * 0.006));
-    vec2 cUv2 = wrapEquirect(vec2(vUv.x + cloudDrift * 1.25 + 0.018 * sin(vUv.y * 8.0), vUv.y));
+    vec2 cUv1 = wrapEquirect(vec2(vUv.x + cloudDrift + w1 * 0.010, vUv.y + w2 * 0.010));
+    vec2 cUv2 = wrapEquirect(vec2(vUv.x + cloudDrift * 1.25 + 0.020 * sin(vUv.y * 8.0), vUv.y));
     float procCloud = clamp(0.46 + washMacro * 0.38 + washMid * 0.26, 0.0, 1.0);
     float texCloud = texture2D(uCloudTex, cUv1).r * 0.62 + texture2D(uCloudTex, cUv2).r * 0.38;
-    float cloudSwirl = mix(procCloud, texCloud, uCloudReady) + (washMid - 0.5) * 0.20 + (brushFiber - 0.5) * 0.08;
-    float mistWeight = 0.42 + 0.58 * uShowInkMist;
-    float cloudWisp = smoothstep(0.60, 0.89, cloudSwirl) * mistWeight;
+    float cloudSwirl = mix(procCloud, texCloud, uCloudReady) + (washMacro - 0.5) * 0.22 + (washMid - 0.5) * 0.16;
+    float mistWeight = 0.45 + 0.55 * uShowInkMist;
+    float cloudWisp = smoothstep(0.50, 0.85, cloudSwirl) * mistWeight;
 
-    float limbMelt = smoothstep(0.14, 0.48, ndotv + (washMacro - 0.5) * 0.09);
+    float limbMelt = smoothstep(0.09, 0.30, ndotv + (washMacro - 0.5) * 0.12);
+    float arcticLimbFade = 1.0 - highLatMist * 0.48;
 
     vec3 oceanCloudCol = mix(
       vec3(0.80, 0.788, 0.766),
-      vec3(0.60, 0.586, 0.564),
-      smoothstep(0.66, 0.92, cloudSwirl)
+      vec3(0.58, 0.566, 0.544),
+      smoothstep(0.58, 0.90, cloudSwirl)
     );
-    float oceanRimBand = smoothstep(0.14, 0.62, 1.0 - ndotv) * smoothstep(0.10, 0.42, ndotv);
-    float oceanAlpha = cloudWisp * oceanRimBand * 0.50;
+    float wispBreak = smoothstep(0.28, 0.66, washMacro * 0.65 + washMid * 0.35);
+    float oceanRimBand =
+      smoothstep(0.06, 0.64, 1.0 - ndotv) *
+      smoothstep(0.13, 0.40, ndotv + (washMacro - 0.5) * 0.16) *
+      wispBreak;
+    float oceanAlpha = cloudWisp * oceanRimBand * 0.60;
 
-    float landAlpha = landMask * limbMelt * 0.96;
+    float landAlpha = landMask * limbMelt * arcticLimbFade * 0.96;
     float finalAlpha = clamp(max(oceanAlpha * (1.0 - landMask), landAlpha), 0.0, 0.96);
     if (finalAlpha < 0.004) discard;
     vec3 finalCol = mix(oceanCloudCol, landCol, landMask);
@@ -449,7 +454,7 @@ const LAND_VERTEX_SHADER = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float frontFactor = smoothstep(0.24, 0.62, viewNormal.z);
-    vDepthAlpha = mix(0.0, 0.032, frontFactor);
+    vDepthAlpha = mix(0.0, 0.011, frontFactor);
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx * mix(0.84, 1.06, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0));
   }
@@ -648,8 +653,8 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
-    float rimBias = 1.0 - 0.55 * smoothstep(0.52, 0.96, viewNormal.z);
-    vDepthAlpha = mix(0.0, 0.042, smoothstep(0.22, 0.62, viewNormal.z)) * rimBias * flicker * uMistReveal;
+    float rimBias = 1.0 - 0.88 * smoothstep(0.32, 0.78, viewNormal.z);
+    vDepthAlpha = mix(0.0, 0.024, smoothstep(0.08, 0.38, viewNormal.z)) * rimBias * flicker * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.55 : 1.0;
     gl_PointSize = aSize * rainBoost * uPixelRatio * uScalePx;
@@ -1070,9 +1075,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       "/textures/earth-land-mask.webp",
       (tex) => {
         earthUniforms.uLandTex.value = tex;
-        earthUniforms.uLandReady.value = 1.0;
-        landReady = 1.0;
+        if (!sceneRevealed) {
+          earthUniforms.uLandReady.value = 1.0;
+          landReady = 1.0;
+        }
         landLoaded = true;
+        wakeLoopRef.current();
       },
       () => markCoreSettled(24)
     );
@@ -1080,9 +1088,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       "/textures/earth-topo.webp",
       (tex) => {
         earthUniforms.uTopoTex.value = tex;
-        earthUniforms.uTopoReady.value = 1.0;
-        topoReady = 1.0;
+        if (!sceneRevealed) {
+          earthUniforms.uTopoReady.value = 1.0;
+          topoReady = 1.0;
+        }
         topoLoaded = true;
+        wakeLoopRef.current();
       },
       () => markCoreSettled(14)
     );
@@ -1090,9 +1101,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       "/textures/earth-night.webp",
       (tex) => {
         earthUniforms.uNightTex.value = tex;
-        earthUniforms.uNightReady.value = 1.0;
-        nightReady = 1.0;
+        if (!sceneRevealed) {
+          earthUniforms.uNightReady.value = 1.0;
+          nightReady = 1.0;
+        }
         nightLoaded = true;
+        wakeLoopRef.current();
       },
       () => markCoreSettled(14)
     );
@@ -1654,15 +1668,28 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         if (!sceneRevealed || facing < (isActive ? -0.05 : 0.16)) {
           pillEl.style.opacity = "0";
           pillEl.style.pointerEvents = "none";
+          pillEl.tabIndex = -1;
+          pillEl.setAttribute("aria-hidden", "true");
+          pillEl.inert = true;
         } else {
           const fade = isActive ? 1 : Math.min(1, Math.max(0.78, facing * 2.1));
-          const leftSide = hub.id === "shanghai";
-          const rightPillMargin = curPose.pillsAlpha < 0.96 ? 224 : 170;
-          const px = Math.max(
-            12,
-            Math.min(viewWidth - rightPillMargin, leftSide ? sx - 152 : sx + 16)
+          const firstFoldCorridor = !basePose.isMobile && curPose.offsetX < 0.35;
+          const sidePad = firstFoldCorridor
+            ? Math.min(344, Math.round(viewWidth * 0.245))
+            : 16;
+          const pillWidthEst = 172;
+          const minSafeX = sidePad;
+          const maxSafeX = Math.max(
+            minSafeX + 40,
+            viewWidth - (firstFoldCorridor ? sidePad + pillWidthEst : 224)
           );
-          const py = Math.max(24, Math.min(viewHeight - 58, sy - 16));
+          const placeLeftOfDot =
+            hub.id === "shanghai" || sx + 16 > maxSafeX;
+          const rawPx = placeLeftOfDot ? sx - pillWidthEst - 12 : sx + 14;
+          const px = Math.max(minSafeX, Math.min(maxSafeX, rawPx));
+          const minSafeY = basePose.isMobile ? 20 : 76;
+          const maxSafeY = Math.max(minSafeY + 40, viewHeight - (basePose.isMobile ? 56 : 78));
+          const py = Math.max(minSafeY, Math.min(maxSafeY, sy - 16));
           activePills.push({ id: hub.id, x: px, y: py, fade });
           hubScreenList.push({ hub, x: sx, y: sy, visible: true });
         }
@@ -1682,8 +1709,16 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         const el = pillRefs.current[p.id];
         if (!el) continue;
         const effectiveFade = Math.max(0, Math.min(1, p.fade * curPose.pillsAlpha));
+        const interactivePill = effectiveFade > 0.18;
         el.style.opacity = String(effectiveFade.toFixed(2));
-        el.style.pointerEvents = effectiveFade > 0.18 ? "auto" : "none";
+        el.style.pointerEvents = interactivePill ? "auto" : "none";
+        el.tabIndex = interactivePill ? 0 : -1;
+        if (interactivePill) {
+          el.removeAttribute("aria-hidden");
+        } else {
+          el.setAttribute("aria-hidden", "true");
+        }
+        el.inert = !interactivePill;
         el.style.transform = `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
       }
 
@@ -1774,7 +1809,11 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       lastY = e.clientY;
       lastMs = performance.now();
       totalMove = 0;
-      canvas.setPointerCapture?.(e.pointerId);
+      try {
+        canvas.setPointerCapture?.(e.pointerId);
+      } catch {
+        // Synthetic or untrusted pointer events may not have an active hardware pointerId
+      }
       canvas.style.cursor = "grabbing";
       startRaf();
     };
@@ -1822,7 +1861,13 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       pointerDown = false;
       draggingRef.current = false;
       canvas.style.cursor = "grab";
-      canvas.releasePointerCapture?.(e.pointerId);
+      try {
+        if (canvas.hasPointerCapture?.(e.pointerId)) {
+          canvas.releasePointerCapture?.(e.pointerId);
+        }
+      } catch {
+        // Ignore synthetic pointer release errors
+      }
 
       const moved = Math.max(totalMove, Math.hypot(e.clientX - startX, e.clientY - startY));
       if (moved < 7) {
@@ -1932,6 +1977,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
                 pillRefs.current[hub.id] = el;
               }}
               type="button"
+              tabIndex={-1}
+              aria-hidden="true"
               data-region-pill={hub.id}
               onMouseEnter={() => {
                 hoverPauseRef.current = true;
