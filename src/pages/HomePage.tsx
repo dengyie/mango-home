@@ -493,7 +493,7 @@ export const HomePage: React.FC = () => {
     setHoveredProject(null);
     setHoveredHubId(null);
     setUserHubId(null);
-    flyToCoordinates(24, 118, true);
+    flyToCoordinates(14, 115, true);
     scrollToTopAction(false);
   }, [flyToCoordinates, scrollToTopAction]);
 

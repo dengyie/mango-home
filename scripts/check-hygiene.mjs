@@ -94,7 +94,7 @@ if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFrag) || /flyingWhite|xuanClea
   );
   process.exit(1);
 }
-if (!earthFrag.includes("oceanAlpha * (1.0 - landMask)")) {
+if (!earthFrag.includes("oceanAlpha * (1.0 - landMask)") && !earthFrag.includes("oceanAlpha * (1.0 - effectiveLandMask)")) {
   console.error(
     "[hygiene] Regression blocked: oceanAlpha cloud wisps must stay strictly masked by (1.0 - landMask)."
   );
@@ -111,10 +111,13 @@ if (!mistVertMatch || !mistVertMatch[1].includes("limbRim")) {
 }
 if (
   !globeSceneSrc.includes("cloudMesh.visible = false") ||
-  !globeSceneSrc.includes("auraMesh.visible = false")
+  !globeSceneSrc.includes("auraMesh.visible = false") ||
+  !globeSceneSrc.includes("mistPoints.visible = false") ||
+  !globeSceneSrc.includes("landPoints.visible = false") ||
+  !earthFrag.includes("absorbK")
 ) {
   console.error(
-    "[hygiene] Regression blocked: full-sphere cloudMesh/auraMesh blankets must remain disabled over Song watercolor continents."
+    "[hygiene] Regression blocked: post-load particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled and Beer-Lambert warm tea-ink transmittance (absorbK) must be preserved."
   );
   process.exit(1);
 }
