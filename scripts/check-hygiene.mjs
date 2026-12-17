@@ -113,6 +113,23 @@ if (
   process.exit(1);
 }
 
+// Verify Route A 4-layer live screen-space Xuan-paper + 3D brush/particle architecture
+const ridgeDataAsset = path.join(ROOT_DIR, "src/components/globe/sumiRidgeData.ts");
+if (!fs.existsSync(ridgeDataAsset) || fs.statSync(ridgeDataAsset).size < 20_000) {
+  console.error("[hygiene] Missing or corrupted src/components/globe/sumiRidgeData.ts");
+  process.exit(1);
+}
+if (
+  !earthFragMatch[1].includes("gl_FragCoord.xy") ||
+  !earthFragMatch[1].includes("fwidth(sdf)") ||
+  !globeSceneSrc.includes("ridgeBrushMesh") ||
+  !globeSceneSrc.includes("sumiParticlePoints") ||
+  !globeSceneSrc.includes("zangLuMistMesh")
+) {
+  console.error("[hygiene] Route A invariants missing: requires screen-space paper (gl_FragCoord.xy), fwidth(sdf), ridgeBrushMesh, sumiParticlePoints, and zangLuMistMesh.");
+  process.exit(1);
+}
+
 const indexHtmlSrc = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
 const texUrlMatch = globeSceneSrc.match(/\/textures\/earth-sumi-watercolor\.webp(?:\?[^"']+)?/);
 if (!texUrlMatch || !indexHtmlSrc.includes(texUrlMatch[0])) {
