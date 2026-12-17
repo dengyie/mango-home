@@ -75,7 +75,12 @@ for (const token of forbidden) {
   }
 }
 
-// 4. Song-Dynasty Earth Shader & Deferred Layer Anti-Washout Guardrails
+// 4. Song-Dynasty Hand-Painted Watercolor Earth & Zero-Washout Guardrails
+const watercolorAsset = path.join(ROOT_DIR, "public/textures/earth-sumi-watercolor.webp");
+if (!fs.existsSync(watercolorAsset) || fs.statSync(watercolorAsset).size < 100_000) {
+  console.error("[hygiene] Missing or corrupted public/textures/earth-sumi-watercolor.webp");
+  process.exit(1);
+}
 const globeSceneSrc = fs.readFileSync(
   path.join(ROOT_DIR, "src/components/globe/LivingAtlasScene.tsx"),
   "utf8"
@@ -83,45 +88,26 @@ const globeSceneSrc = fs.readFileSync(
 const earthFragMatch = globeSceneSrc.match(
   /const EARTH_SURFACE_FRAGMENT\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
 );
-if (!earthFragMatch) {
-  console.error("[hygiene] Missing EARTH_SURFACE_FRAGMENT in LivingAtlasScene.tsx");
+if (!earthFragMatch || !earthFragMatch[1].includes("uWatercolorTex")) {
+  console.error("[hygiene] EARTH_SURFACE_FRAGMENT must sample hand-painted uWatercolorTex.");
   process.exit(1);
 }
-const earthFrag = earthFragMatch[1];
-if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFrag) || /flyingWhite|xuanClear/.test(earthFrag)) {
-  console.error(
-    "[hygiene] Regression blocked: EARTH_SURFACE_FRAGMENT must never mix paperCol/cloud veil over landCol (causes post-load gray continent washout)."
-  );
-  process.exit(1);
-}
-if (!earthFrag.includes("oceanAlpha * (1.0 - landMask)") && !earthFrag.includes("oceanAlpha * (1.0 - effectiveLandMask)")) {
-  console.error(
-    "[hygiene] Regression blocked: oceanAlpha cloud wisps must stay strictly masked by (1.0 - landMask)."
-  );
-  process.exit(1);
-}
-const mistVertMatch = globeSceneSrc.match(
-  /const MIST_VERTEX_SHADER\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
-);
-if (!mistVertMatch || !mistVertMatch[1].includes("limbRim")) {
-  console.error(
-    "[hygiene] Regression blocked: MIST_VERTEX_SHADER must remain confined to grazing limbRim (zero front-hemisphere smoke blanket)."
-  );
+if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFragMatch[1])) {
+  console.error("[hygiene] Regression blocked: never mix paperCol veil over continents.");
   process.exit(1);
 }
 if (
   !globeSceneSrc.includes("cloudMesh.visible = false") ||
   !globeSceneSrc.includes("auraMesh.visible = false") ||
   !globeSceneSrc.includes("mistPoints.visible = false") ||
-  !globeSceneSrc.includes("landPoints.visible = false") ||
-  !earthFrag.includes("absorbK")
+  !globeSceneSrc.includes("landPoints.visible = false")
 ) {
   console.error(
-    "[hygiene] Regression blocked: post-load particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled and Beer-Lambert warm tea-ink transmittance (absorbK) must be preserved."
+    "[hygiene] Regression blocked: post-load particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled."
   );
   process.exit(1);
 }
 
 console.log(
-  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, shader anti-washout invariants verified)`
+  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, hand-painted watercolor invariants verified)`
 );
