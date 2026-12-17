@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/check-hygiene.mjs && vitest run",
+    "bake:sumi": "python3 scripts/bake-sumi-earth.py",
     "sync-data": "node scripts/sync-profile-data.mjs"
   },
   "dependencies": {

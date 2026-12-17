@@ -197,22 +197,29 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     vec3 col = mix(fbCol, painted.rgb, uWatercolorReady);
     float rawAlpha = mix(fbAlpha, painted.a, uWatercolorReady);
 
-    // Gentle living shimmer strictly on warm mineral-gold coastal blooms (R - B > 0.14)
-    float goldWarmth = clamp((col.r - col.b - 0.12) * 3.2, 0.0, 1.0);
+    // Subtle handmade Xuan-paper mulberry fiber & laid-line micro-relief inside mid-tone ink washes
+    float laidLine = sin(vLocalPos.y * 260.0 + fbm3(vLocalPos * 14.0) * 3.2) * 0.5 + 0.5;
+    float mulberryFiber = noise3(vLocalPos * 68.0) * 0.65 + laidLine * 0.35;
+    float midWashMask = smoothstep(0.18, 0.45, rawAlpha) * (1.0 - smoothstep(0.78, 0.94, rawAlpha));
+    rawAlpha *= 1.0 + (mulberryFiber - 0.5) * 0.065 * midWashMask;
+
+    // Gentle living candlelight pulse strictly on Mo-Li-Tou-Jin (墨里透金) antique-gold coastal hubs
+    float goldWarmth = clamp((col.r - col.b - 0.10) * 3.4, 0.0, 1.0);
     if (uMotion > 0.5 && goldWarmth > 0.01) {
       float pulse = 0.5 + 0.5 * sin(uTime * 1.45 + suv.x * 58.0 + suv.y * 34.0);
-      col = clamp(col + vec3(0.045, 0.032, 0.008) * (goldWarmth * pulse), 0.0, 1.0);
+      col = clamp(col + vec3(0.042, 0.030, 0.010) * (goldWarmth * pulse), 0.0, 1.0);
     }
 
-    // Allow Dock "墨雾渲染" toggle to softly attenuate faint open-ocean wisps (< 0.30 alpha) while keeping continents 100% solid
-    float isFaintWisp = 1.0 - smoothstep(0.16, 0.38, rawAlpha);
-    rawAlpha *= mix(1.0, 0.35 + 0.65 * uShowInkMist, isFaintWisp);
+    // Grazing-horizon lift on Yuan-Shui-Yun-Yan (远水淡墨云烟) ocean wisps ONLY (< 0.36 alpha), controlled by Dock "墨雾渲染"
+    float isOceanWisp = 1.0 - smoothstep(0.18, 0.36, rawAlpha);
+    float horizonLift = 1.0 + 0.48 * (1.0 - smoothstep(0.14, 0.72, ndotv)) * isOceanWisp;
+    rawAlpha *= mix(1.0, (0.20 + 0.80 * uShowInkMist) * horizonLift, isOceanWisp);
 
-    // Organic FBM-modulated limb dissolution: melts cleanly into #F5F3EF rice paper with ZERO circular ring outline!
+    // Full-sphere FBM-feathered horizon dissolution: preserves monumental radius & ocean cloud wisps with ZERO circular ring!
     float rimNoise = fbm3(vLocalPos * 3.8 + vec3(1.3, -0.7, 0.5)) - 0.5;
-    float limbMelt = smoothstep(0.09, 0.36, ndotv + rimNoise * 0.12);
+    float limbMelt = smoothstep(0.012, 0.19, ndotv + rimNoise * 0.07);
 
-    float finalAlpha = clamp(rawAlpha * limbMelt, 0.0, 0.97);
+    float finalAlpha = clamp(rawAlpha * limbMelt, 0.0, 0.96);
     if (finalAlpha < 0.004) discard;
     gl_FragColor = vec4(col, finalAlpha);
   }
@@ -449,13 +456,10 @@ const SPLASH_VERTEX_SHADER = /* glsl */ `
     }
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     float twinkle = uMotion > 0.5 ? (0.84 + 0.16 * sin(uTime * 1.4 + aPhase)) : 1.0;
-    if (aSize > 6.8) {
-      vAlpha = 0.048 * twinkle * uMistReveal;
-    } else {
-      vAlpha = 0.036 * twinkle * uMistReveal;
-    }
+    // Museum-still at rest (zero dust clutter on #F5F3EF paper); gently awakens flicked Fei-Mo (飞墨) droplets on hand drag!
+    vAlpha = (0.008 + uDragEnergy * 0.24) * twinkle * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.0 + uDragEnergy * 0.08);
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.0 + uDragEnergy * 0.22);
   }
 `;
 
@@ -1293,7 +1297,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       cloudMesh.visible = false;
       landPoints.visible = false;
       mistPoints.visible = false;
-      splashGroup.visible = false;
+      splashGroup.visible = showInkMistRef.current && mistEase > 0.01 && dragEnergyRef.current > 0.015;
       auraMesh.visible = false;
       weatherPoints.visible = showWeatherRef.current && mistEase > 0.005;
       for (const lMat of orbitLineMats) {
