@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import { ATLAS_HEIGHT, ATLAS_WIDTH, decodeWorldAtlas } from "./worldAtlasData";
+import {
+  SUMI_INK_PARTICLE_B64,
+  SUMI_INK_PARTICLE_COUNT,
+  SUMI_RIDGE_STROKE_B64,
+  SUMI_RIDGE_STROKE_COUNT,
+} from "./sumiRidgeData";
 import type { ProjectItem } from "../../data/projects";
 
 const DEG2RAD = Math.PI / 180;
@@ -893,4 +899,255 @@ export function buildBaseLandTextureData(): Uint8Array {
     rgba[i * 4 + 3] = 255;
   }
   return rgba;
+}
+
+export interface RouteARidgeStrokeData {
+  basePositions: Float32Array;
+  baseUvs: Float32Array;
+  indices: Uint16Array;
+  anchors: Float32Array;
+  normals: Float32Array;
+  tangents: Float32Array;
+  bitangents: Float32Array;
+  metas: Float32Array;
+  count: number;
+}
+
+export interface RouteASumiParticleData {
+  positions: Float32Array;
+  normals: Float32Array;
+  tangents: Float32Array;
+  colors: Float32Array;
+  sizes: Float32Array;
+  phases: Float32Array;
+  count: number;
+}
+
+function decodeInt16Base64(b64: string): Int16Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return new Int16Array(bytes.buffer);
+}
+
+/**
+ * Builds 1,950 continental mountain Pi-Ma-Cun (披麻皴) 3D instanced brush ribbons.
+ * Elevated at 1.002R..1.024R along real mountain spines so peaks have genuine 3D parallax
+ * and break crisply 2-4px across the circular globe silhouette at grazing horizon angles.
+ */
+export function buildRouteARidgeStrokes(
+  maxInstances = SUMI_RIDGE_STROKE_COUNT,
+  radius = 1.18
+): RouteARidgeStrokeData {
+  const raw = decodeInt16Base64(SUMI_RIDGE_STROKE_B64);
+  const totalAvailable = Math.min(SUMI_RIDGE_STROKE_COUNT, Math.floor(raw.length / 6));
+  const count = Math.max(1, Math.min(totalAvailable, maxInstances));
+
+  // 7-station curved ribbon base mesh: u in [-0.5, 0.5], v in [-0.5, 0.5]
+  const stations = 7;
+  const basePositions = new Float32Array(stations * 2 * 3);
+  const baseUvs = new Float32Array(stations * 2 * 2);
+  const indices = new Uint16Array((stations - 1) * 6);
+
+  for (let s = 0; s < stations; s += 1) {
+    const t = s / (stations - 1);
+    const u = t - 0.5;
+    for (let side = 0; side < 2; side += 1) {
+      const v = side === 0 ? -0.5 : 0.5;
+      const vIdx = s * 2 + side;
+      basePositions[vIdx * 3] = u;
+      basePositions[vIdx * 3 + 1] = v;
+      basePositions[vIdx * 3 + 2] = 0;
+      baseUvs[vIdx * 2] = t;
+      baseUvs[vIdx * 2 + 1] = side;
+    }
+    if (s < stations - 1) {
+      const a = s * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      const iOff = s * 6;
+      indices[iOff] = a;
+      indices[iOff + 1] = c;
+      indices[iOff + 2] = b;
+      indices[iOff + 3] = b;
+      indices[iOff + 4] = c;
+      indices[iOff + 5] = d;
+    }
+  }
+
+  const anchors = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const tangents = new Float32Array(count * 3);
+  const bitangents = new Float32Array(count * 3);
+  const metas = new Float32Array(count * 4);
+  const rng = mulberry32(20261224);
+
+  const stride = Math.max(1, Math.floor(totalAvailable / count));
+  for (let i = 0; i < count; i += 1) {
+    const srcIdx = Math.min(totalAvailable - 1, i * stride);
+    const off = srcIdx * 6;
+    const lat = raw[off] / 320.0;
+    const lng = raw[off + 1] / 180.0;
+    const ang = raw[off + 2] / 10000.0;
+    const elev = Math.max(0.02, Math.min(1.0, raw[off + 3] / 30000.0));
+    const scale = Math.max(0.4, Math.min(2.0, raw[off + 4] / 10000.0));
+    const tone = Math.max(0.08, Math.min(0.6, raw[off + 5] / 30000.0));
+
+    const rLat = lat * DEG2RAD;
+    const rLng = lng * DEG2RAD;
+    const cosLat = Math.cos(rLat);
+    const sinLat = Math.sin(rLat);
+    const cosLng = Math.cos(rLng);
+    const sinLng = Math.sin(rLng);
+
+    // Outward normal matching latLngToVector3(lat, lng, 1)
+    const nx = cosLat * sinLng;
+    const ny = sinLat;
+    const nz = cosLat * cosLng;
+
+    // Local East & North unit tangent basis on sphere
+    const ex = cosLng;
+    const ey = 0.0;
+    const ez = -sinLng;
+    const nox = -sinLat * sinLng;
+    const noy = cosLat;
+    const noz = -sinLat * cosLng;
+
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    // ang = atan2(t_east, t_north) => tangent = east * sin(ang) + north * cos(ang)
+    let tx = ex * sa + nox * ca;
+    let ty = ey * sa + noy * ca;
+    let tz = ez * sa + noz * ca;
+    const tLen = Math.hypot(tx, ty, tz) || 1.0;
+    tx /= tLen;
+    ty /= tLen;
+    tz /= tLen;
+
+    // Bitangent = cross(normal, tangent)
+    const bx = ny * tz - nz * ty;
+    const by = nz * tx - nx * tz;
+    const bz = nx * ty - ny * tx;
+
+    const rElev = radius * (1.002 + elev * 0.022);
+    anchors[i * 3] = nx * rElev;
+    anchors[i * 3 + 1] = ny * rElev;
+    anchors[i * 3 + 2] = nz * rElev;
+
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+
+    tangents[i * 3] = tx;
+    tangents[i * 3 + 1] = ty;
+    tangents[i * 3 + 2] = tz;
+
+    bitangents[i * 3] = bx;
+    bitangents[i * 3 + 1] = by;
+    bitangents[i * 3 + 2] = bz;
+
+    metas[i * 4] = scale;
+    metas[i * 4 + 1] = elev;
+    metas[i * 4 + 2] = tone;
+    metas[i * 4 + 3] = rng() * Math.PI * 2;
+  }
+
+  return {
+    basePositions,
+    baseUvs,
+    indices,
+    anchors,
+    normals,
+    tangents,
+    bitangents,
+    metas,
+    count,
+  };
+}
+
+/**
+ * Builds up to 5,000 precision coastline-fracture, archipelago & mountain-crest
+ * Sumi-e ink-sand / moss-dot particles with local normals & tangents for 3D cursor-wind swirl.
+ */
+export function buildRouteASumiParticles(
+  maxParticles = SUMI_INK_PARTICLE_COUNT,
+  radius = 1.18
+): RouteASumiParticleData {
+  const raw = decodeInt16Base64(SUMI_INK_PARTICLE_B64);
+  const totalAvailable = Math.min(SUMI_INK_PARTICLE_COUNT, Math.floor(raw.length / 5));
+  const count = Math.max(1, Math.min(totalAvailable, maxParticles));
+
+  const positions = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
+  const tangents = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const phases = new Float32Array(count);
+  const rng = mulberry32(20261225);
+
+  const stride = Math.max(1, Math.floor(totalAvailable / count));
+  for (let i = 0; i < count; i += 1) {
+    const srcIdx = Math.min(totalAvailable - 1, i * stride);
+    const off = srcIdx * 5;
+    const lat = raw[off] / 320.0;
+    const lng = raw[off + 1] / 180.0;
+    const ang = raw[off + 2] / 10000.0;
+    const elev = Math.max(0.01, Math.min(1.0, raw[off + 3] / 30000.0));
+    const packed = raw[off + 4];
+    const szNorm = Math.max(0.05, Math.min(1.0, ((packed >> 8) & 0xff) / 120.0));
+    const tnNorm = Math.max(0.08, Math.min(0.75, (packed & 0xff) / 200.0));
+
+    const rLat = lat * DEG2RAD;
+    const rLng = lng * DEG2RAD;
+    const cosLat = Math.cos(rLat);
+    const sinLat = Math.sin(rLat);
+    const cosLng = Math.cos(rLng);
+    const sinLng = Math.sin(rLng);
+
+    const nx = cosLat * sinLng;
+    const ny = sinLat;
+    const nz = cosLat * cosLng;
+
+    const ex = cosLng;
+    const ez = -sinLng;
+    const nox = -sinLat * sinLng;
+    const noy = cosLat;
+    const noz = -sinLat * cosLng;
+
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    let tx = ex * sa + nox * ca;
+    let ty = noy * ca;
+    let tz = ez * sa + noz * ca;
+    const tLen = Math.hypot(tx, ty, tz) || 1.0;
+    tx /= tLen;
+    ty /= tLen;
+    tz /= tLen;
+
+    const rElev = radius * (1.003 + elev * 0.018);
+    positions[i * 3] = nx * rElev;
+    positions[i * 3 + 1] = ny * rElev;
+    positions[i * 3 + 2] = nz * rElev;
+
+    normals[i * 3] = nx;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = nz;
+
+    tangents[i * 3] = tx;
+    tangents[i * 3 + 1] = ty;
+    tangents[i * 3 + 2] = tz;
+
+    // Pure Song pine-soot monochrome (R >= G >= B, |R - B| < 0.02)
+    colors[i * 3] = Math.min(0.88, tnNorm + 0.008);
+    colors[i * 3 + 1] = Math.min(0.87, tnNorm + 0.004);
+    colors[i * 3 + 2] = Math.max(0.06, tnNorm - 0.005);
+
+    sizes[i] = 1.25 + szNorm * 2.25;
+    phases[i] = rng() * Math.PI * 2;
+  }
+
+  return { positions, normals, tangents, colors, sizes, phases, count };
 }

@@ -11,6 +11,8 @@ import {
   buildInkCloudMistParticles,
   buildInkLandParticles,
   buildProceduralBaseLandGrid,
+  buildRouteARidgeStrokes,
+  buildRouteASumiParticles,
   buildSumiWashParticles,
   buildWeatherParticles,
   computeTargetRotation,
@@ -222,6 +224,37 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(australiaCell).toBeGreaterThan(120);
     expect(pacificCell).toBeLessThan(20);
     expect(buildBaseLandTextureData().length).toBe(240 * 120 * 4);
+
+    // Route A 4-layer live Sumi-e invariants: 1,950 3D mountain Cun-stroke ribbons & 5,000 cursor-wind ink particles
+    const ridgeStrokes = buildRouteARidgeStrokes(1950, radius);
+    expect(ridgeStrokes.count).toBe(1950);
+    for (let i = 0; i < ridgeStrokes.count; i += 37) {
+      const rAnchor = Math.hypot(
+        ridgeStrokes.anchors[i * 3],
+        ridgeStrokes.anchors[i * 3 + 1],
+        ridgeStrokes.anchors[i * 3 + 2]
+      );
+      expect(rAnchor).toBeGreaterThan(radius * 1.001);
+      expect(rAnchor).toBeLessThanOrEqual(radius * 1.03);
+      const nDotT =
+        ridgeStrokes.normals[i * 3] * ridgeStrokes.tangents[i * 3] +
+        ridgeStrokes.normals[i * 3 + 1] * ridgeStrokes.tangents[i * 3 + 1] +
+        ridgeStrokes.normals[i * 3 + 2] * ridgeStrokes.tangents[i * 3 + 2];
+      expect(Math.abs(nDotT)).toBeLessThan(1e-3);
+    }
+
+    const sumiParts = buildRouteASumiParticles(5000, radius);
+    expect(sumiParts.count).toBe(5000);
+    for (let i = 0; i < sumiParts.count; i += 53) {
+      const rP = Math.hypot(
+        sumiParts.positions[i * 3],
+        sumiParts.positions[i * 3 + 1],
+        sumiParts.positions[i * 3 + 2]
+      );
+      expect(rP).toBeGreaterThan(radius * 1.001);
+      expect(rP).toBeLessThanOrEqual(radius * 1.025);
+      expect(Math.abs(sumiParts.colors[i * 3] - sumiParts.colors[i * 3 + 2])).toBeLessThan(0.03);
+    }
   });
 
   it("renders pure first-fold stage, dual-mode Sumi-e Weather/Project card, and privacy-safe live visitor weather", async () => {
