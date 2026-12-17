@@ -173,19 +173,21 @@ const GLSL_SCREEN_PAPER_2D = /* glsl */ `
     float a = 0.5;
     for (int i = 0; i < 3; i++) {
       v += noise2(p) * a;
-      p = p * 2.05 + vec2(7.3, 4.1);
+      p = p * 2.03 + vec2(7.3, 4.1);
       a *= 0.5;
     }
     return v / 0.875;
   }
 
-  // Stationary screen-space Xuan-paper mulberry fibre field (23ag1/ink-wash-painting-skill paper.glsl)
+  // Silky stationary screen-space Xuan-paper mulberry fibre field (smooth 16-45px long fibers, ZERO 1px Nyquist white pinholes!)
   float xuanScreenFiber(vec2 scrPx) {
-    float ang = fbm2(scrPx * 0.011) * 6.2831853;
+    float ang = fbm2(scrPx * 0.008) * 6.2831853;
     float ca = cos(ang);
     float sa = sin(ang);
     vec2 q = vec2(scrPx.x * ca + scrPx.y * sa, -scrPx.x * sa + scrPx.y * ca);
-    return noise2(vec2(q.x * 0.07, q.y * 0.95)) * 0.65 + noise2(scrPx * 0.18) * 0.35;
+    float longMulberry = noise2(vec2(q.x * 0.024, q.y * 0.13));
+    float softCloud = fbm2(scrPx * 0.036);
+    return longMulberry * 0.58 + softCloud * 0.42;
   }
 `;
 
@@ -199,10 +201,12 @@ const EARTH_SURFACE_VERTEX = /* glsl */ `
   void main() {
     vUv = uv;
     vLocalPos = normalize(position);
-    float ridge = texture2D(uWatercolorTex, vec2(fract(uv.x), clamp(uv.y, 0.001, 0.999))).g;
-    // Subtle sculptural 3D Shanshui mountain relief along the sphere horizon
-    vec3 displaced = position + normal * (ridge * 0.016 * uWatercolorReady);
     vViewNormal = normalize(normalMatrix * normal);
+    float ndv = clamp(vViewNormal.z, 0.0, 1.0);
+    float ridge = texture2D(uWatercolorTex, vec2(fract(uv.x), clamp(uv.y, 0.001, 0.999))).g;
+    // Smoothly attenuate displacement at extreme grazing limb to prevent multi-layer silhouette fold overdraw
+    float safeRelief = smoothstep(0.06, 0.24, ndv);
+    vec3 displaced = position + normal * (ridge * 0.009 * safeRelief * uWatercolorReady);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
   }
 `;
@@ -231,6 +235,21 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     return vec2(fract(uv.x), clamp(uv.y, 0.001, 0.999));
   }
 
+  vec3 mapPineSootRamp(float d) {
+    // Authentic Five-Ink Ladder (墨分五色: 清 #D6D3CC -> 淡 #9D9A93 -> 重 #605E59 -> 浓 #33322F -> 焦 #191817)
+    vec3 clearInk   = vec3(0.840, 0.831, 0.816);
+    vec3 lightInk   = vec3(0.616, 0.606, 0.592);
+    vec3 mediumInk  = vec3(0.378, 0.371, 0.360);
+    vec3 heavyInk   = vec3(0.202, 0.198, 0.191);
+    vec3 deepSoot   = vec3(0.102, 0.100, 0.096);
+
+    vec3 c = mix(clearInk, lightInk, smoothstep(0.06, 0.28, d));
+    c = mix(c, mediumInk, smoothstep(0.26, 0.54, d));
+    c = mix(c, heavyInk, smoothstep(0.52, 0.80, d));
+    c = mix(c, deepSoot, smoothstep(0.78, 0.98, d));
+    return c;
+  }
+
   void main() {
     vec3 viewDir = normalize(vViewNormal);
     float ndotv = clamp(viewDir.z, 0.0, 1.0);
@@ -239,29 +258,29 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     vec2 scrPx = gl_FragCoord.xy / max(1.0, uPixelRatio);
     float scrFiber = xuanScreenFiber(scrPx);
 
-    // Hand-painted screen-space wet edge wobble (23ag1/wash.glsl handWobble) + subtle cursor ink-ripple
+    // Gentle hand-painted screen-space wet edge wobble + subtle cursor ink-ripple
     vec2 wob = vec2(
-      fbm2(scrPx * 0.022) - 0.5,
-      fbm2(scrPx * 0.022 + vec2(5.1, -3.7)) - 0.5
-    ) * vec2(0.0020, 0.0015);
+      fbm2(scrPx * 0.016) - 0.5,
+      fbm2(scrPx * 0.016 + vec2(5.1, -3.7)) - 0.5
+    ) * vec2(0.0014, 0.0011);
 
     vec3 globePos = vec3(-vLocalPos.z, vLocalPos.y, vLocalPos.x);
     float cursorDist = distance(globePos, uCursorLocal);
     float cursorRipple = uCursorStrength * exp(-cursorDist * 7.5);
     if (cursorRipple > 0.005) {
-      float ripWave = sin(cursorDist * 42.0 - uTime * 5.2);
-      wob += vec2(ripWave, -ripWave) * (0.0018 * cursorRipple);
+      float ripWave = sin(cursorDist * 38.0 - uTime * 4.8);
+      wob += vec2(ripWave, -ripWave) * (0.0014 * cursorRipple);
     }
 
     vec2 suv = wrapEquirect(vUv + wob);
     vec4 f0 = texture2D(uWatercolorTex, suv);
 
-    // 4-tap neighborhood gather for live Bousseau wet-edge pigment pooling (C' = C - (C - C^2)(d - 1))
+    // 4-tap neighborhood gather for soft Bousseau watercolor drying rims (水渍晕章)
     vec4 fFar = (
-      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0028, 0.0))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0028, 0.0))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, 0.0022))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, 0.0022)))
+      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0032, 0.0))) +
+      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0032, 0.0))) +
+      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, 0.0026))) +
+      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, 0.0026)))
     ) * 0.25;
 
     float sdf = f0.r - (128.0 / 255.0);
@@ -270,71 +289,82 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float city = clamp((f0.a - (128.0 / 255.0)) / (127.0 / 255.0), 0.0, 1.0);
     float sdfFar = fFar.r - (128.0 / 255.0);
     float wetFar = fFar.b;
+    float ridgeFar = fFar.g;
 
-    // Resolution-independent screen-space fwidth() wet coastline (infinite sharpness at Act-03 1.65x zoom!)
-    float fw = clamp(fwidth(sdf), 0.0025, 0.024);
-    float fiberBleed = (scrFiber - 0.5) * 0.015;
-    float coastCov = smoothstep(-fw * 1.35 - fiberBleed, fw * 1.45 + fiberBleed, sdf);
+    // Resolution-independent screen-space fwidth() wet coastline (silky-smooth, zero 1px sawtooth!)
+    float fw = clamp(fwidth(sdf), 0.0024, 0.022);
+    float fiberEdge = (scrFiber - 0.5) * 0.0035;
+    float coastCov = smoothstep(-fw * 1.45 - fiberEdge, fw * 1.55 + fiberEdge, sdf);
 
-    // View-dependent side-brush dry contour (随转随变的侧锋干笔勾勒):
-    // Soft wet capillary rim in front (ndotv ~ 1), tightening into dry-brush side-stroke near horizon (ndotv -> 0.1)!
-    float coastBand = exp(-abs(sdf) / max(0.014, fw * 2.1)) * smoothstep(-fw, fw, sdf);
-    float sideBrushDry = (1.0 - smoothstep(0.12, 0.62, ndotv)) * smoothstep(0.28, 0.76, scrFiber);
-    float sideContour = coastBand * (0.18 + 0.62 * sideBrushDry);
+    // Restrained watercolor coastline capillary rim (translucent wet edge, never a thick black marker stamp!)
+    float coastBand = exp(-abs(sdf) / max(0.015, fw * 2.2)) * smoothstep(-fw, fw, sdf);
+    float sideBrushDry = (1.0 - smoothstep(0.18, 0.58, ndotv)) * smoothstep(0.32, 0.78, scrFiber);
+    float coastRim = coastBand * (0.14 + 0.22 * sideBrushDry);
 
-    // Live Bousseau capillary wet-puddle drying rims
-    float puddleRim = max(0.0, wet - wetFar) * 4.2 + max(0.0, sdfFar - sdf) * 2.2 * coastCov;
+    // Soft internal Bousseau watercolor pool & Fen-Ran mountain edges
+    float puddleRim =
+      max(0.0, wet - wetFar) * 3.8 +
+      max(0.0, ridge - ridgeFar) * 2.0 +
+      max(0.0, sdfFar - sdf) * 1.3 * coastCov;
 
-    float inkD = (wet * 0.66 + ridge * 0.46 + puddleRim * 0.48 + sideContour * 0.48) * coastCov;
-    // Stationary screen-space mid-tone paper-tooth pigment granulation (Leonxlnx/shanshui inkfx.js: 4*a*(1-a))
+    float inkD = (wet * 0.58 + ridge * 0.56 + puddleRim * 0.48 + coastRim * 0.32) * coastCov;
+
+    // Gentle stationary screen-space paper-tooth breath (+/- 7%, ZERO white pinholes!)
     float midTone = 4.0 * clamp(inkD, 0.0, 1.0) * (1.0 - clamp(inkD, 0.0, 1.0));
-    inkD *= 1.0 - 0.33 * (scrFiber - 0.45) * (0.45 + midTone);
-    inkD = clamp(inkD + cursorRipple * 0.06 * coastCov, 0.0, 0.96);
+    inkD *= 1.0 - 0.11 * (scrFiber - 0.5) * (0.35 + midTone);
+    inkD = clamp(inkD + cursorRipple * 0.04 * coastCov, 0.0, 0.95);
 
-    // Pure Song-Dynasty Pine-Soot Five-Ink Monochrome Ramp (松烟五墨：清/淡/重/浓/焦)
-    vec3 clearInk   = vec3(0.850, 0.842, 0.826);
-    vec3 lightInk   = vec3(0.655, 0.647, 0.633);
-    vec3 heavyInk   = vec3(0.435, 0.428, 0.417);
-    vec3 denseInk   = vec3(0.245, 0.241, 0.233);
-    vec3 charredInk = vec3(0.128, 0.126, 0.121);
+    vec3 liveCol = mapPineSootRamp(inkD);
 
-    vec3 liveCol = mix(clearInk, lightInk, smoothstep(0.05, 0.26, inkD));
-    liveCol = mix(liveCol, heavyInk, smoothstep(0.24, 0.52, inkD));
-    liveCol = mix(liveCol, denseInk, smoothstep(0.50, 0.78, inkD));
-    liveCol = mix(liveCol, charredInk, smoothstep(0.76, 0.96, inkD));
-
-    // Authentic Mo-Li-Tou-Jin (墨里透金): dark ink veins over antique mineral-gold undertone + breathing sparks
-    float goldUnder = clamp(city * 0.64 * (1.0 - 0.55 * ridge), 0.0, 0.46);
-    float goldSpark = smoothstep(0.46, 0.85, city) * 0.82;
-    float pulse = uMotion > 0.5 ? (0.85 + 0.15 * sin(uTime * 1.55 + suv.x * 54.0 + suv.y * 32.0)) : 1.0;
-    liveCol = mix(liveCol, vec3(0.75, 0.60, 0.37), goldUnder);
-    liveCol = mix(liveCol, vec3(0.98, 0.91, 0.68) * pulse, goldSpark);
+    // Warm Mo-Li-Tou-Jin (墨里透金): antique mineral-gold undertone + soft coastal embers
+    float goldUnder = clamp(city * 0.58 * (1.0 - 0.38 * ridge), 0.0, 0.44);
+    float goldSpark = smoothstep(0.48, 0.88, city) * 0.72;
+    float pulse = uMotion > 0.5 ? (0.88 + 0.12 * sin(uTime * 1.50 + suv.x * 50.0 + suv.y * 30.0)) : 1.0;
+    liveCol = mix(liveCol, vec3(0.76, 0.61, 0.39), goldUnder);
+    liveCol = mix(liveCol, vec3(0.97, 0.90, 0.69) * pulse, goldSpark);
 
     float liveAlpha = clamp(
-      smoothstep(0.015, 0.10, inkD) * (0.28 + 0.67 * pow(max(0.0, inkD), 0.72)) + goldSpark * 0.75,
+      smoothstep(0.012, 0.09, inkD) * (0.26 + 0.62 * pow(max(0.0, inkD), 0.74)) + goldSpark * 0.65,
       0.0,
-      0.93
+      0.89
     );
 
-    // Frame-0 procedural fallback before lossless 4-channel field texture arrives
-    float baseLand = texture2D(uBaseLandTex, wrapEquirect(vUv)).r;
-    float fbWash = fbm4(vLocalPos * 4.5);
-    vec3 fbCol = mix(vec3(0.76, 0.75, 0.73), vec3(0.42, 0.41, 0.39), fbWash);
-    float fbAlpha = smoothstep(0.35, 0.65, baseLand) * 0.82 * (1.0 - 0.25 * (scrFiber - 0.5));
+    // Rich Procedural Song-Shanshui Fallback (if offline or before texture finishes):
+    // Layered mountain washes + misty valleys + soft capillary coastlines (NEVER bald!)
+    float baseLand = texture2D(uBaseLandTex, wrapEquirect(vUv + wob * 0.7)).r;
+    float fbFw = clamp(fwidth(baseLand), 0.012, 0.075);
+    float fbCoast = smoothstep(0.44 - fbFw, 0.53 + fbFw, baseLand);
+    float fbCoastRim = exp(-abs(baseLand - 0.54) / 0.09) * fbCoast;
+    float fbMtn = ridged4(vLocalPos * 4.5 + vec3(0.4, -0.3, 0.7));
+    float fbPuddle = fbm4(vLocalPos * 3.0 - vec3(1.1, 0.6, -0.5));
+    float fbValleys = smoothstep(0.26, 0.76, fbm3(vec3(vLocalPos.x * 4.8, vLocalPos.y * 9.5, vLocalPos.z * 4.8)));
+    float fbInk = clamp(
+      (0.16 + fbPuddle * 0.38 + fbMtn * 0.40 * fbValleys + fbCoastRim * 0.18) * fbCoast,
+      0.0,
+      0.88
+    );
+    fbInk *= 1.0 - 0.10 * (scrFiber - 0.5);
+    vec3 fbCol = mapPineSootRamp(fbInk);
+    float fbAlpha = clamp(
+      smoothstep(0.015, 0.10, fbInk) * (0.26 + 0.60 * pow(max(0.0, fbInk), 0.74)),
+      0.0,
+      0.86
+    );
 
     vec3 col = mix(fbCol, liveCol, uWatercolorReady);
     float rawAlpha = mix(fbAlpha, liveAlpha, uWatercolorReady);
 
+    // Organic dry-brush limb dissolution (ndotv + rimNoise * 0.18 shatters any geometric circular border!)
     float rimNoise = fbm3(vLocalPos * 4.2 + vec3(1.3, -0.7, 0.5)) - 0.5;
-    float limbMelt = smoothstep(0.006, 0.16, ndotv + rimNoise * 0.06 + (uShowInkMist - 0.5) * 0.01);
+    float limbMelt = smoothstep(0.10, 0.38, ndotv + rimNoise * 0.18 + (uShowInkMist - 0.5) * 0.015);
 
-    float finalAlpha = clamp(rawAlpha * limbMelt, 0.0, 0.94);
+    float finalAlpha = clamp(rawAlpha * limbMelt, 0.0, 0.93);
     if (finalAlpha < 0.004) discard;
     gl_FragColor = vec4(col, finalAlpha);
   }
 `;
 
-// Route A Layer 4: Independent 1.034R Parallax Zang-Lu (藏露) Drifting Mist Shell (veils foothills + ocean horizon wisps)
+// Route A Layer 4: Independent 1.034R Parallax Zang-Lu (藏露) Drifting Mist Shell (silky zero-speckle horizontal ribbons)
 const ZANG_LU_MIST_VERTEX = /* glsl */ `
   varying vec3 vViewNormal;
   varying vec3 vLocalPos;
@@ -358,56 +388,48 @@ const ZANG_LU_MIST_FRAGMENT = /* glsl */ `
   varying vec3 vLocalPos;
 
   ${GLSL_NOISE_3D}
-  ${GLSL_SCREEN_PAPER_2D}
 
   void main() {
     if (uShowInkMist < 0.01) discard;
     float ndotv = clamp(normalize(vViewNormal).z, 0.0, 1.0);
-    float mistLimb = smoothstep(0.02, 0.22, ndotv);
+    float mistLimb = smoothstep(0.04, 0.28, ndotv);
     if (mistLimb < 0.005) discard;
 
     // Independent slow eastward wind rotation so valley mist drifts across rotating mountains with real 3D parallax!
-    float windAngle = uMotion > 0.5 ? (-0.24 + uTime * 0.024) : -0.24;
+    float windAngle = uMotion > 0.5 ? (-0.24 + uTime * 0.022) : -0.24;
     float cw = cos(windAngle);
     float sw = sin(windAngle);
     vec3 mp = vec3(vLocalPos.x * cw + vLocalPos.z * sw, vLocalPos.y, -vLocalPos.x * sw + vLocalPos.z * cw);
 
-    vec2 scrPx = gl_FragCoord.xy / max(1.0, uPixelRatio);
-    float scrFib = noise2(vec2(scrPx.x * 0.07, scrPx.y * 0.32));
-
-    // Horizontal Song-scroll valley mist ribbons (stretched 3.2:1 along latitude parallels)
-    float mFlow = fbm4(vec3(mp.x * 2.3, mp.y * 7.2, mp.z * 2.3));
-    float mFine = fbm3(vec3(mp.x * 6.2 + 2.1, mp.y * 17.0 - 1.3, mp.z * 6.2 + 0.7));
+    // Silky, speckle-free horizontal Song-scroll cloud ribbons (云掩山腰)
+    float mFlow = fbm4(vec3(mp.x * 2.2, mp.y * 8.4, mp.z * 2.2));
+    float mSoft = fbm3(vec3(mp.x * 4.5 + 1.9, mp.y * 13.5 - 1.1, mp.z * 4.5 + 0.6));
     float latGate = 1.0 - smoothstep(0.76, 0.94, abs(mp.y));
 
-    float mistBand = smoothstep(0.52, 0.82, mFlow * 0.68 + mFine * 0.32) * (0.52 + 0.48 * scrFib);
-    // 1) Warm #F5F3EF Xuan-paper negative-space mist veiling dark mountain foothills underneath (云掩山腰)
-    float veilA = clamp(mistBand * mistLimb * latGate * 0.46, 0.0, 0.45) * uShowInkMist;
-    // 2) Gossamer dry-brush Qing-Mo cloud wisps accented near the grazing ocean horizon
-    float horizonBias = 0.25 + 0.75 * (1.0 - smoothstep(0.16, 0.72, ndotv));
+    float mistBand = smoothstep(0.58, 0.86, mFlow * 0.72 + mSoft * 0.28);
+    float veilA = clamp(mistBand * mistLimb * latGate * 0.24, 0.0, 0.24) * uShowInkMist;
+    float horizonBias = 0.20 + 0.80 * (1.0 - smoothstep(0.16, 0.68, ndotv));
     float wispA = clamp(
-      smoothstep(0.58, 0.88, mFlow * 0.60 + mFine * 0.40) * horizonBias * mistLimb * latGate * 0.21,
+      smoothstep(0.62, 0.90, mFlow * 0.65 + mSoft * 0.35) * horizonBias * mistLimb * latGate * 0.14,
       0.0,
-      0.20
+      0.14
     ) * uShowInkMist;
 
-    float totA = clamp(veilA + wispA * (1.0 - veilA), 0.0, 0.56);
+    float totA = clamp(veilA + wispA * (1.0 - veilA), 0.0, 0.32);
     if (totA < 0.006) discard;
 
     vec3 paperMist = vec3(0.961, 0.953, 0.937); // #F5F3EF Xuan paper
-    vec3 qingWisp  = vec3(0.600, 0.593, 0.580); // 清墨云烟
+    vec3 qingWisp  = vec3(0.650, 0.642, 0.628); // 清墨云烟
     vec3 col = mix(qingWisp, paperMist, veilA / max(0.0001, totA));
     gl_FragColor = vec4(col, totA);
   }
 `;
 
-// Route A Layer 2: 1,950 Instanced 3D Over-the-Edge Pi-Ma-Cun (破界披麻皴) Mountain Brush Ribbons
+// Route A Layer 2: Zero-Crossing 13-Station Curved 3D Spherical You-Si / Pi-Ma Streamlines (淡染托浓皴 · 高古游丝)
 const RIDGE_BRUSH_VERTEX = /* glsl */ `
-  attribute vec3 aAnchor;
   attribute vec3 aNormal;
-  attribute vec3 aTangent;
-  attribute vec3 aBitangent;
-  attribute vec4 aMeta; // (scale, elev, tone, seed)
+  attribute vec3 aCurveDir;
+  attribute vec4 aMeta; // (wScale, elev, tone, seed)
 
   uniform float uTime;
   uniform float uMotion;
@@ -421,7 +443,7 @@ const RIDGE_BRUSH_VERTEX = /* glsl */ `
 
   void main() {
     vBrushUv = uv;
-    float scale = aMeta.x;
+    float wScale = aMeta.x;
     float elev = aMeta.y;
     vTone = aMeta.z;
     vSeed = aMeta.w;
@@ -429,49 +451,41 @@ const RIDGE_BRUSH_VERTEX = /* glsl */ `
     vec3 viewN = normalize(normalMatrix * aNormal);
     float ndotv = viewN.z;
 
-    // Cull back-hemisphere strokes cleanly while letting horizon peaks (-0.03..0.28) break across the circular limb!
-    float fadeLimb = smoothstep(-0.03, 0.09, ndotv);
-    if (fadeLimb < 0.002) {
-      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-      vAlpha = 0.0;
-      return;
-    }
+    // Smooth per-station horizon fade (zero detached splinters, graceful horizon crest silhouette!)
+    float fadeLimb = smoothstep(0.02, 0.22, ndotv);
 
-    vec3 pos = aAnchor;
-    // Gentle brush tremor when cursor wind sweeps across the mountain ridge
-    float cDist = distance(normalize(aAnchor), uCursorLocal);
-    float cWind = uCursorStrength * exp(-cDist * 6.5);
+    vec3 pos = position;
+    float cDist = distance(aNormal, uCursorLocal);
+    float cWind = uCursorStrength * exp(-cDist * 6.8);
     if (uMotion > 0.5 && cWind > 0.005) {
-      pos += aBitangent * (sin(uTime * 6.0 + vSeed) * 0.008 * cWind);
-      pos += aNormal * (0.010 * cWind);
+      vec3 bitan = normalize(cross(aNormal, aCurveDir));
+      pos += bitan * (sin(uTime * 5.0 + vSeed + uv.x * 4.0) * 0.0042 * cWind);
+      pos += aNormal * (0.0050 * cWind);
     }
 
-    float limbFlair = (1.0 - smoothstep(0.02, 0.30, ndotv)) * (0.35 + 0.75 * elev);
-    // Outward crest lift at the grazing limb so mountain peaks jut 2-4.5px past the smooth sphere circle onto Xuan paper!
-    pos += aNormal * (limbFlair * 0.018);
+    float limbFlair = (1.0 - smoothstep(0.03, 0.28, max(0.0, ndotv))) * smoothstep(0.0, 0.06, ndotv) * elev;
+    pos += aNormal * (limbFlair * 0.0065);
 
-    vec4 mvCenter = modelViewMatrix * vec4(pos, 1.0);
-    vec3 mvTan = normalize(normalMatrix * aTangent);
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    vec3 mvTan = normalMatrix * aCurveDir;
     vec2 tan2D = mvTan.xy;
     float tan2DLen = length(tan2D);
-    vec2 dir2D = tan2DLen > 0.12
+    vec2 dir2D = tan2DLen > 0.001
       ? (tan2D / tan2DLen)
       : normalize(vec2(-viewN.y, viewN.x) + vec2(0.0001));
     vec2 perp2D = vec2(-dir2D.y, dir2D.x);
 
-    // Slender 9:1 hemp-fiber / orchid-blade calligraphic ribbon in view-plane coordinates (zero foreshortening squash!)
-    float strokeLen = (0.044 + 0.072 * scale) * (0.66 + 0.38 * max(0.0, ndotv));
-    float strokeWid = (0.0044 + 0.0064 * scale) * (0.85 + 0.32 * limbFlair);
+    // Authentic Dun-Cuo-Ti-An (顿挫提按) orchid-leaf profile: fuller entry belly (t ~ 0.24), slender waist, fine flying-white tip!
+    float t = clamp(uv.x, 0.0, 1.0);
+    float entryBelly = pow(max(0.0001, t), 0.44) * pow(max(0.0001, 1.0 - t), 1.18) * 2.32;
+    float waistWave = 0.84 + 0.24 * sin(t * 9.4 + vSeed * 2.7);
+    float taper = clamp(entryBelly * waistWave, 0.0, 1.15);
+    float halfWid = (0.00115 + 0.00150 * wScale) * taper * (0.90 + 0.18 * limbFlair);
+    float sideSign = uv.y > 0.5 ? 1.0 : -1.0;
 
-    float t = uv.x;
-    float uOff = (t - 0.5) * strokeLen;
-    float press = (t < 0.14 ? (0.38 + 4.4 * t) : 1.0) * (1.0 - 0.90 * pow(max(0.0, (t - 0.14) / 0.86), 1.55));
-    float bow = sin(t * 3.14159265) * strokeWid * 0.55;
-    float asymV = uv.y > 0.5 ? (0.58 * press) : (-0.42 * press);
-
-    mvCenter.xy += dir2D * uOff + perp2D * (bow + asymV * strokeWid);
-    vAlpha = (0.28 + 0.32 * elev) * fadeLimb;
-    gl_Position = projectionMatrix * mvCenter;
+    mvPos.xy += perp2D * (sideSign * halfWid);
+    vAlpha = (0.34 + 0.28 * elev) * fadeLimb;
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
@@ -484,28 +498,30 @@ const RIDGE_BRUSH_FRAGMENT = /* glsl */ `
   varying float vSeed;
 
   void main() {
-    if (vAlpha < 0.004) discard;
+    if (vAlpha < 0.003) discard;
     float t = vBrushUv.x;
     float v = vBrushUv.y;
 
-    // Multi-bristle dry-brush flying-white (飞白丝缕: weaker hairs run dry toward exit t -> 1.0, 23ag1/brush.md)
-    float hairWave = sin(v * 22.0 + vSeed * 3.7) * 0.5 + 0.5;
-    float drySplit = smoothstep(0.42, 0.96, t) * (1.0 - hairWave);
-    if (drySplit > 0.56) discard;
+    // 28% of strokes feature an organic mid-stroke Duan-Bi (断笔飞白) brush-lift gap (eliminates mechanical lines!)
+    float hasBreak = fract(vSeed * 1.731) < 0.28 ? 1.0 : 0.0;
+    float breakPos = 0.42 + 0.28 * fract(vSeed * 3.17);
+    float breakMask = 1.0 - hasBreak * (1.0 - smoothstep(0.018, 0.065, abs(t - breakPos)));
 
-    // Side-brush (侧锋) asymmetric ink load: crisp dark cutting edge (v -> 1), soft bleeding belly (v -> 0)
-    float crossFade = smoothstep(0.0, 0.24, v) * (1.0 - smoothstep(0.84, 1.0, v));
+    float crossProfile = pow(sin(clamp(v, 0.0, 1.0) * 3.14159265), 0.78);
+    float breath = (0.72 + 0.28 * sin(t * 11.0 + vSeed * 4.1) * cos(t * 5.5 - vSeed * 2.3)) * breakMask;
+    float exitDry = 1.0 - 0.44 * smoothstep(0.68, 1.0, t) * (0.5 + 0.5 * sin(v * 13.0 + vSeed * 5.3));
+
     float darkEdge = smoothstep(0.45, 0.88, v);
-    vec3 inkRgb = vec3(vTone + 0.006, vTone + 0.002, max(0.04, vTone - 0.005));
-    inkRgb *= 1.0 - darkEdge * 0.24;
+    vec3 inkRgb = vec3(vTone * 0.68 + 0.004, vTone * 0.68 + 0.002, max(0.04, vTone * 0.68 - 0.003));
+    inkRgb *= 1.0 - darkEdge * 0.22;
 
-    float a = vAlpha * crossFade * (1.0 - drySplit * 0.55);
-    if (a < 0.005) discard;
+    float a = vAlpha * crossProfile * breath * exitDry;
+    if (a < 0.004) discard;
     gl_FragColor = vec4(inkRgb, a);
   }
 `;
 
-// Route A Layer 3: 5,000 Coastline, Archipelago & Ridge Ink-Sand / Moss-Dot Particles with 3D Cursor-Wind Swirl
+// Route A Layer 3: Curated Dark Pine-Soot Dian-Tai (点苔 / 墨砂) Motes with 3D Cursor-Wind Swirl
 const SUMI_PARTICLE_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aTangent;
@@ -533,7 +549,7 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
     vec3 viewN = normalize(normalMatrix * aNormal);
     float ndotv = viewN.z;
 
-    if (ndotv < -0.01) {
+    if (ndotv < 0.02) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vDepthAlpha = 0.0;
       vColor = color;
@@ -541,32 +557,38 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
     }
 
     vec3 displaced = position;
+    float windLift = 0.0;
     if (uMotion > 0.5) {
-      // Gentle living ink-water breathing + drag inertia trail
-      float breathe = sin(uTime * 0.85 + aPhase) * 0.0024;
+      float breathe = sin(uTime * 0.85 + aPhase) * 0.0018;
       displaced += aNormal * breathe;
-      displaced += aTangent * (uDragEnergy * 0.024 * sin(aPhase * 2.3 + uTime * 2.4));
+      displaced += aTangent * (uDragEnergy * 0.020 * sin(aPhase * 2.3 + uTime * 2.4));
 
-      // Live 3D Cursor-Wind Slipstream & Vortex Dispersion (响应光标风场散聚!)
       vec3 delta = normalize(position) - uCursorLocal;
       float cDist = length(delta);
       if (uCursorStrength > 0.004 && cDist < 0.36 && cDist > 0.0001) {
         float falloff = pow(1.0 - cDist / 0.36, 1.6) * uCursorStrength;
         vec3 swirlDir = normalize(cross(aNormal, delta));
         vec3 pushDir = normalize(delta - aNormal * dot(delta, aNormal));
-        displaced += (swirlDir * 0.048 + pushDir * 0.030 + uCursorVelLocal * 0.055) * falloff;
-        displaced += aNormal * (0.026 * falloff);
+        displaced += (swirlDir * 0.044 + pushDir * 0.026 + uCursorVelLocal * 0.050) * falloff;
+        displaced += aNormal * (0.022 * falloff);
+        windLift = falloff;
       }
     }
 
-    // Volumetric depth ladder (alextangson/sumi: foreground ink grains dark & bold, horizon grains pale & delicate)
-    float depthW = smoothstep(0.0, 0.65, ndotv);
-    vColor = color * (1.35 - 0.45 * depthW);
-    vDepthAlpha = (0.20 + 0.48 * depthW) * (1.0 - 0.32 * color.r) * (0.35 + 0.65 * uWatercolorReady);
+    float depthW = smoothstep(0.04, 0.65, ndotv);
+    vColor = clamp(
+      color * (1.04 - 0.12 * depthW),
+      vec3(0.130, 0.128, 0.124),
+      vec3(0.285, 0.280, 0.272)
+    );
+    vDepthAlpha =
+      (0.13 + 0.23 * depthW + 0.18 * windLift) *
+      smoothstep(0.02, 0.22, ndotv) *
+      (0.55 + 0.45 * uWatercolorReady);
 
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (0.74 + 0.36 * depthW);
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (0.72 + 0.30 * depthW + 0.18 * windLift);
   }
 `;
 
@@ -1234,12 +1256,12 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
     const coreSafetyTimer = window.setTimeout(() => {
       activateEarthCore();
-    }, 3000);
+    }, 7500);
 
     // Stage 1: Load 2048x1024 hand-painted Song watercolor equirectangular atlas BEFORE revealing canvas (zero post-load shift!)
     onLoadStateChangeRef.current?.("textures", 68);
     texLoader.load(
-      "/textures/earth-sumi-watercolor.webp?v=20261217-route-a",
+      "/textures/earth-sumi-watercolor.webp?v=20261217-yousi",
       (tex) => {
         if (disposed) {
           tex.dispose();
@@ -1298,19 +1320,16 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     zangLuMistMesh.renderOrder = 2;
     globeGroup.add(zangLuMistMesh);
 
-    // 1c. Route A Layer 2: 1,950 Instanced 3D Over-the-Edge Pi-Ma-Cun Mountain Brush Ribbons (renderOrder = 3, peaks pierce mist!)
-    const strokeInstanceBudget = budget.tier === "compact" ? 1100 : 1950;
+    // 1c. Route A Layer 2: Zero-Crossing 13-Station Curved 3D Spherical You-Si / Pi-Ma Mountain Streamlines (renderOrder = 3)
+    const strokeInstanceBudget = budget.tier === "compact" ? 280 : 430;
     const ridgeStrokeData = buildRouteARidgeStrokes(strokeInstanceBudget, globeRadius);
-    const ridgeBrushGeo = new THREE.InstancedBufferGeometry();
-    ridgeBrushGeo.instanceCount = ridgeStrokeData.count;
-    ridgeBrushGeo.setAttribute("position", new THREE.BufferAttribute(ridgeStrokeData.basePositions, 3));
-    ridgeBrushGeo.setAttribute("uv", new THREE.BufferAttribute(ridgeStrokeData.baseUvs, 2));
+    const ridgeBrushGeo = new THREE.BufferGeometry();
+    ridgeBrushGeo.setAttribute("position", new THREE.BufferAttribute(ridgeStrokeData.positions, 3));
+    ridgeBrushGeo.setAttribute("uv", new THREE.BufferAttribute(ridgeStrokeData.uvs, 2));
+    ridgeBrushGeo.setAttribute("aNormal", new THREE.BufferAttribute(ridgeStrokeData.vertexNormals, 3));
+    ridgeBrushGeo.setAttribute("aCurveDir", new THREE.BufferAttribute(ridgeStrokeData.curveDirs, 3));
+    ridgeBrushGeo.setAttribute("aMeta", new THREE.BufferAttribute(ridgeStrokeData.metas, 4));
     ridgeBrushGeo.setIndex(new THREE.BufferAttribute(ridgeStrokeData.indices, 1));
-    ridgeBrushGeo.setAttribute("aAnchor", new THREE.InstancedBufferAttribute(ridgeStrokeData.anchors, 3));
-    ridgeBrushGeo.setAttribute("aNormal", new THREE.InstancedBufferAttribute(ridgeStrokeData.normals, 3));
-    ridgeBrushGeo.setAttribute("aTangent", new THREE.InstancedBufferAttribute(ridgeStrokeData.tangents, 3));
-    ridgeBrushGeo.setAttribute("aBitangent", new THREE.InstancedBufferAttribute(ridgeStrokeData.bitangents, 3));
-    ridgeBrushGeo.setAttribute("aMeta", new THREE.InstancedBufferAttribute(ridgeStrokeData.metas, 4));
 
     const ridgeBrushMat = new THREE.ShaderMaterial({
       vertexShader: RIDGE_BRUSH_VERTEX,
@@ -1325,8 +1344,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     ridgeBrushMesh.renderOrder = 3;
     globeGroup.add(ridgeBrushMesh);
 
-    // 1d. Route A Layer 3: 5,000 Coastline, Archipelago & Ridge Cursor-Wind Sumi-e Ink-Sand Particles (renderOrder = 4)
-    const sumiParticleBudget = budget.tier === "compact" ? 2600 : budget.tier === "balanced" ? 4000 : 5000;
+    // 1d. Route A Layer 3: Curated Dark Pine-Soot Dian-Tai Archipelago & Crest Particles (renderOrder = 4)
+    const sumiParticleBudget = budget.tier === "compact" ? 1100 : budget.tier === "balanced" ? 1400 : 1650;
     const sumiPartData = buildRouteASumiParticles(sumiParticleBudget, globeRadius);
     const sumiParticleGeo = new THREE.BufferGeometry();
     sumiParticleGeo.setAttribute("position", new THREE.BufferAttribute(sumiPartData.positions, 3));
