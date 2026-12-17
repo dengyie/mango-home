@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HomePage } from "../pages/HomePage";
 import {
   buildArcData,
@@ -28,6 +28,10 @@ import { CORE_SERVICES, PROJECTS, REGION_HUBS, resolveSemanticPinColor } from ".
 import { ATLAS_ACTS, computeScrollChoreography } from "../lib/scrollChoreography";
 
 describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    document.documentElement.style.overflow = "";
+  });
   it("generates compact gnarly Sumi-e Maple branch graph with opposite twigs, palmate 5/7-lobed leaves, and safe clearance", () => {
     const graph = generateSumiBranchGraph(400, 320, 202629);
     const allGroups = [
@@ -398,10 +402,14 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(el).toBeTruthy();
       return el!;
     });
-    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(5);
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(
+      PROJECTS.filter((p) => p.category === "AI & API").length
+    );
 
     fireEvent.click(drawer.querySelector('[data-drawer-category="Infra"]') as HTMLElement);
-    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(2);
+    expect(drawer.querySelectorAll("[data-drawer-project]").length).toBe(
+      PROJECTS.filter((p) => p.category === "Infra").length
+    );
 
     fireEvent.click(within(drawer).getByLabelText("Close archive drawer"));
     await waitFor(() => {
@@ -589,5 +597,114 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     await waitFor(() => {
       expect(document.querySelector("[data-command-palette]")).toBeTruthy();
     });
+  });
+
+  it("isolates Escape key across stacked AllProjectsDrawer, ProjectDetailModal, and CommandPaletteModal while locking scroll", async () => {
+    render(<HomePage />);
+
+    // Layer 1 (z-50): Open All Projects Drawer
+    fireEvent.click(document.querySelector('[data-nav-item="projects"]') as HTMLElement);
+    const drawer = await waitFor(() => {
+      const el = document.querySelector("[data-all-projects-drawer]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(document.documentElement.style.overflow).toBe("hidden");
+
+    // Layer 2 (z-60): Click DETAIL inside AllProjectsDrawer -> stacks ProjectDetailModal without losing drawer state
+    const detailBtn = within(drawer).getAllByText("DETAIL")[0];
+    fireEvent.click(detailBtn);
+    await waitFor(() => {
+      expect(document.querySelector("[data-project-detail-modal]")).toBeTruthy();
+    });
+    expect(document.querySelector("[data-all-projects-drawer]")).toBeTruthy();
+
+    // Layer 3 (z-70): Press Ctrl+K -> stacks CommandPaletteModal on top
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() => {
+      expect(document.querySelector("[data-command-palette]")).toBeTruthy();
+    });
+
+    // Escape #1 closes ONLY CommandPaletteModal
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(document.querySelector("[data-command-palette]")).toBeNull();
+    });
+    expect(document.querySelector("[data-project-detail-modal]")).toBeTruthy();
+    expect(document.querySelector("[data-all-projects-drawer]")).toBeTruthy();
+
+    // Escape #2 closes ONLY ProjectDetailModal; AllProjectsDrawer remains open
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(document.querySelector("[data-project-detail-modal]")).toBeNull();
+    });
+    expect(document.querySelector("[data-all-projects-drawer]")).toBeTruthy();
+    expect(document.documentElement.style.overflow).toBe("hidden");
+
+    // Escape #3 closes AllProjectsDrawer and restores page scroll
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(document.querySelector("[data-all-projects-drawer]")).toBeNull();
+    });
+    expect(document.documentElement.style.overflow).toBe("");
+  });
+
+  it("caches loaded WebP artwork URLs across project re-hovers with zero opacity-0 flash and renders verified GitHub architecture highlights", async () => {
+    render(<HomePage />);
+
+    const svcA = CORE_SERVICES[0];
+    const svcB = CORE_SERVICES[1];
+    const rowA = document.querySelector(`[data-core-service-row="${svcA.id}"]`) as HTMLElement;
+    const rowB = document.querySelector(`[data-core-service-row="${svcB.id}"]`) as HTMLElement;
+    expect(rowA).toBeTruthy();
+    expect(rowB).toBeTruthy();
+
+    const artUrlA = getSumiArtUrl({
+      mode: "project",
+      artKind: getProjectArtKind(svcA.id),
+      pinColor: "cobalt",
+    });
+    const artUrlB = getSumiArtUrl({
+      mode: "project",
+      artKind: getProjectArtKind(svcB.id),
+      pinColor: "cobalt",
+    });
+
+    // First hover on svcA: inline style opacity starts at 0 until load event fires -> 0.96
+    act(() => {
+      fireEvent.mouseEnter(rowA);
+    });
+    const firstImg = document.querySelector(`img[src="${artUrlA}"]`) as HTMLImageElement;
+    expect(firstImg).toBeTruthy();
+    expect(firstImg.style.opacity).toBe("0");
+    act(() => {
+      fireEvent.load(firstImg);
+    });
+    expect(firstImg.style.opacity).toBe("0.96");
+
+    // Hover away to svcB, then re-hover svcA -> cached URL renders at opacity 0.96 immediately on Frame 0
+    act(() => {
+      fireEvent.mouseEnter(rowB);
+    });
+    expect(document.querySelector(`img[src="${artUrlB}"]`)).toBeTruthy();
+
+    act(() => {
+      fireEvent.mouseEnter(rowA);
+    });
+    const rehoveredImg = document.querySelector(`img[src="${artUrlA}"]`) as HTMLImageElement;
+    expect(rehoveredImg).toBeTruthy();
+    expect(rehoveredImg.style.opacity).toBe("0.96");
+
+    // Open Act 04 top-starred Open Lab pick (ZCodeHub ★169) -> verifies GitHub repo & architecture highlights
+    const zcodePick = document.querySelector('[data-act4-lab-pick="zcode-hub"]') as HTMLElement;
+    expect(zcodePick).toBeTruthy();
+    fireEvent.click(zcodePick);
+    const detailModal = await waitFor(() => {
+      const el = document.querySelector("[data-project-detail-modal]") as HTMLElement | null;
+      expect(el).toBeTruthy();
+      return el!;
+    });
+    expect(detailModal.querySelector("[data-project-architecture]")).toBeTruthy();
+    expect(within(detailModal).getAllByText(/169/).length).toBeGreaterThan(0);
   });
 });

@@ -50,6 +50,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         onClose();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
@@ -77,7 +78,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           aria-modal="true"
           aria-label="Global Command Search"
           data-command-palette
-          className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh]"
+          className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[12vh]"
         >
           <motion.div
             initial={{ opacity: 0 }}

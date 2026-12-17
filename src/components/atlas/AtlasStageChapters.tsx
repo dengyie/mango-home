@@ -39,10 +39,12 @@ const FLAGSHIP_SCROLL_IDS = [
 ] as const;
 
 const OPEN_LAB_SPOTLIGHT_IDS = [
+  "zcode-hub",
+  "cnb2api",
+  "awesome-skills",
+  "tetherly",
+  "slidex",
   "awesome-ui",
-  "decidex",
-  "2fa-hub",
-  "trader-hub",
 ] as const;
 
 const CRAFT_PILLARS: readonly {
@@ -52,28 +54,28 @@ const CRAFT_PILLARS: readonly {
   icon: UiIconName;
 }[] = [
   {
-    code: "01 // AI GATEWAYS",
-    title: "多模态网关与智能体控制面",
-    detail: "单模型熔断租约、流式无损转译与五引擎编程智能体调度。",
+    code: "01 // LLM GATEWAYS & *2API",
+    title: "多协议模型网关与指纹池编排",
+    detail: "MangoApi 单模型熔断、ZCodeHub (169 STARS) 与 CNB2API (108 STARS) 双协议无损桥接。",
     icon: "cpu",
   },
   {
-    code: "02 // EDGE MESH",
-    title: "边缘网格与零信任通信",
-    detail: "CF Workers 全球收件箱、RFC 8484 DoH 与分权 TOTP 机器出码。",
+    code: "02 // ZERO-TRUST FLEET & MESH",
+    title: "跨节点 Agent 控制面与端到端网格",
+    detail: "AgentFleet v6 (Noise_XX)、Tetherly (Rust/SPAKE2)、OneMail (49 STARS) 与 CfDoH。",
     icon: "globe",
   },
   {
-    code: "03 // SPATIAL UI",
-    title: "跨框架设计体系与端侧推理",
-    detail: "284+ 单文件组件、WebGPU 图像擦除与 11 级视频合成流水线。",
-    icon: "layers",
+    code: "03 // DETERMINISTIC AUTOMATION",
+    title: "确定性跨端自动化与智能体技能",
+    detail: "Awesome Skills (81 STARS)、PyPI AutomationKit (932 单测)、SlideX 视觉求解与 ADB+CDP。",
+    icon: "shield",
   },
   {
-    code: "04 // SYSTEMS PEDIGREE",
-    title: "航天工程至独立全栈造物",
-    detail: "源于航天系统工程与亿级终端架构，沉淀高可靠轻量开源基建。",
-    icon: "shield",
+    code: "04 // SPATIAL UI & LOCAL AI",
+    title: "零依赖跨框架设计与端侧工作台",
+    detail: "AwesomeUI 284+ 单文件组件、OneImage WebGPU/C2PA 溯源与 OneVideo 11 级管线。",
+    icon: "layers",
   },
 ];
 
@@ -170,11 +172,7 @@ export const AtlasStageChapters: React.FC<AtlasStageChaptersProps> = ({
                   role="tab"
                   aria-selected={isSelected}
                   data-act2-anchor={proj.id}
-                  onMouseEnter={() => {
-                    onFocusAct2Project(proj);
-                    onHoverProject(proj);
-                  }}
-                  onMouseLeave={() => onHoverProject(null)}
+                  onMouseEnter={() => onFocusAct2Project(proj)}
                   onFocus={() => onFocusAct2Project(proj)}
                   onClick={() => onFocusAct2Project(proj)}
                   className={`group flex flex-col rounded-xl border px-2 py-1.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--atlas-gold)] ${
@@ -417,7 +415,7 @@ export const AtlasStageChapters: React.FC<AtlasStageChaptersProps> = ({
               ACT 04 // ENGINEERING CRAFT &amp; OPEN LAB
             </p>
             <span className="font-atlas-mono text-[9.5px] tracking-wider text-[var(--atlas-ink-3)]">
-              @DENGYIE · OPEN SOURCE
+              @DENGYIE · 50+ REPOS · 640+ STARS
             </span>
           </div>
 
@@ -425,7 +423,7 @@ export const AtlasStageChapters: React.FC<AtlasStageChaptersProps> = ({
             造物脉络 · 开源实验工坊
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-[var(--atlas-ink-2)]">
-            以系统工程的克制与水墨留白的秩序，打磨可自托管、零冗余依赖的生产级工具链与跨端交互基座。
+            只写平时真正需要用的东西——以零冗余依赖与高覆盖自动化单测，打磨可自托管的网关、网格、自动化引擎与前端基座。
           </p>
 
           {/* 4-Domain Craft Matrix */}

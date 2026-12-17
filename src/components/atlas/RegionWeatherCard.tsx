@@ -131,9 +131,9 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
   }, [activeProject, activeHub, visitorWeather]);
 
   const artUrl = getSumiArtUrl(sceneSpec);
-  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const artReady = loadedUrl === artUrl && failedUrl !== artUrl;
+  const [loadedUrls, setLoadedUrls] = useState<Record<string, true>>({});
+  const [failedUrls, setFailedUrls] = useState<Record<string, true>>({});
+  const artReady = Boolean(loadedUrls[artUrl]) && !failedUrls[artUrl];
 
   const artReadyRef = useRef(artReady);
   useEffect(() => {
@@ -298,7 +298,7 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
       className="atlas-card atlas-sumi-card relative z-20 w-full overflow-hidden rounded-2xl p-4 lg:min-h-[clamp(156px,18.5vh,200px)] lg:w-[clamp(250px,18.2vw,302px)]"
     >
       {/* GPT Museum Sumi-e Artwork Layer (physical paper multiply blend, zero visible square borders) */}
-      {failedUrl !== artUrl && (
+      {!failedUrls[artUrl] && (
         <img
           src={artUrl}
           alt=""
@@ -306,10 +306,17 @@ export const RegionWeatherCard: React.FC<RegionWeatherCardProps> = ({
           aria-hidden="true"
           decoding="async"
           onLoad={() => {
-            setFailedUrl((f) => (f === artUrl ? null : f));
-            setLoadedUrl(artUrl);
+            setFailedUrls((prev) => {
+              if (!prev[artUrl]) return prev;
+              const next = { ...prev };
+              delete next[artUrl];
+              return next;
+            });
+            setLoadedUrls((prev) => (prev[artUrl] ? prev : { ...prev, [artUrl]: true }));
           }}
-          onError={() => setFailedUrl(artUrl)}
+          onError={() =>
+            setFailedUrls((prev) => (prev[artUrl] ? prev : { ...prev, [artUrl]: true }))
+          }
           className="pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-right-bottom mix-blend-multiply transition-opacity duration-300"
           style={{ opacity: artReady ? 0.96 : 0 }}
         />
