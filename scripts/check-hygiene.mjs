@@ -113,6 +113,13 @@ if (
   process.exit(1);
 }
 
+const indexHtmlSrc = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
+const texUrlMatch = globeSceneSrc.match(/\/textures\/earth-sumi-watercolor\.webp(?:\?[^"']+)?/);
+if (!texUrlMatch || !indexHtmlSrc.includes(texUrlMatch[0])) {
+  console.error("[hygiene] index.html preload href must match LivingAtlasScene.tsx earth-sumi-watercolor.webp versioned URL.");
+  process.exit(1);
+}
+
 console.log(
   `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, pure-code Sumi-e Earth invariants verified)`
 );
