@@ -75,7 +75,7 @@ export const AtlasControlDock: React.FC<AtlasControlDockProps> = ({
           <circle cx="9" cy="9" r="1.4" fill="currentColor" />
         </svg>
         <span ref={telemetryRef}>
-          LAT: 24.0000° N  LNG: 118.0000° E  //  60 FPS  WEBGL2
+          LAT: 14.0000° N  LNG: 115.0000° E  //  60 FPS  WEBGL2
         </span>
       </div>
 
