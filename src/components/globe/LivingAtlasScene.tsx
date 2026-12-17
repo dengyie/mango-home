@@ -887,7 +887,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     // Stage 1: Load 2048x1024 hand-painted Song watercolor equirectangular atlas BEFORE revealing canvas (zero post-load shift!)
     onLoadStateChangeRef.current?.("textures", 68);
     texLoader.load(
-      "/textures/earth-sumi-watercolor.webp",
+      "/textures/earth-sumi-watercolor.webp?v=20261217-sumi",
       (tex) => {
         if (disposed) {
           tex.dispose();
