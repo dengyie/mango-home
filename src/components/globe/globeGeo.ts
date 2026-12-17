@@ -564,14 +564,14 @@ export function buildInkCalligraphySplashes(
         pt.setLength(maxAllowedRadius);
       }
 
-      const shade = 0.64 + rng() * 0.18;
+      const shade = 0.18 + rng() * 0.24;
       positions[i * 3] = pt.x;
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
-      colors[i * 3] = shade + 0.02;
-      colors[i * 3 + 1] = shade + 0.008;
-      colors[i * 3 + 2] = shade - 0.015;
-      sizes[i] = 8.5 + rng() * 8.0;
+      colors[i * 3] = shade + 0.008;
+      colors[i * 3 + 1] = shade + 0.004;
+      colors[i * 3 + 2] = shade - 0.004;
+      sizes[i] = 1.35 + rng() * 1.65;
       phases[i] = t * Math.PI * 2 + rng() * 0.8;
       speeds[i] = 0.32 + rng() * 0.58;
       tangents[i * 3] = tang.x;
@@ -609,11 +609,11 @@ export function buildInkCalligraphySplashes(
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
 
-      const shade = 0.66 + rng() * 0.18;
-      colors[i * 3] = shade + 0.02;
-      colors[i * 3 + 1] = shade + 0.008;
-      colors[i * 3 + 2] = shade - 0.015;
-      sizes[i] = 10.0 + rng() * 9.5;
+      const shade = 0.22 + rng() * 0.26;
+      colors[i * 3] = shade + 0.008;
+      colors[i * 3 + 1] = shade + 0.004;
+      colors[i * 3 + 2] = shade - 0.004;
+      sizes[i] = 1.45 + rng() * 1.75;
       phases[i] = rng() * Math.PI * 2;
       speeds[i] = 0.18 + rng() * 0.34;
       tangents[i * 3] = Math.cos(angle + Math.PI * 0.5) * 0.75;

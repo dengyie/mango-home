@@ -75,7 +75,12 @@ for (const token of forbidden) {
   }
 }
 
-// 4. Song-Dynasty Hand-Painted Watercolor Earth & Zero-Washout Guardrails
+// 4. Pure-Code Song-Dynasty Sumi-e Brushwork Earth & Zero-Washout Guardrails
+const bakeScript = path.join(ROOT_DIR, "scripts/bake-sumi-earth.py");
+if (!fs.existsSync(bakeScript)) {
+  console.error("[hygiene] Missing deterministic pure-code Sumi-e generator scripts/bake-sumi-earth.py");
+  process.exit(1);
+}
 const watercolorAsset = path.join(ROOT_DIR, "public/textures/earth-sumi-watercolor.webp");
 if (!fs.existsSync(watercolorAsset) || fs.statSync(watercolorAsset).size < 100_000) {
   console.error("[hygiene] Missing or corrupted public/textures/earth-sumi-watercolor.webp");
@@ -89,7 +94,7 @@ const earthFragMatch = globeSceneSrc.match(
   /const EARTH_SURFACE_FRAGMENT\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
 );
 if (!earthFragMatch || !earthFragMatch[1].includes("uWatercolorTex")) {
-  console.error("[hygiene] EARTH_SURFACE_FRAGMENT must sample hand-painted uWatercolorTex.");
+  console.error("[hygiene] EARTH_SURFACE_FRAGMENT must sample pure-code Sumi-e uWatercolorTex.");
   process.exit(1);
 }
 if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFragMatch[1])) {
@@ -103,11 +108,11 @@ if (
   !globeSceneSrc.includes("landPoints.visible = false")
 ) {
   console.error(
-    "[hygiene] Regression blocked: post-load particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled."
+    "[hygiene] Regression blocked: post-load full-sphere particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled."
   );
   process.exit(1);
 }
 
 console.log(
-  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, hand-painted watercolor invariants verified)`
+  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, pure-code Sumi-e Earth invariants verified)`
 );
