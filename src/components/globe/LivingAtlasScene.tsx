@@ -165,15 +165,9 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   precision highp float;
 
   uniform sampler2D uBaseLandTex;
-  uniform sampler2D uLandTex;
-  uniform sampler2D uTopoTex;
-  uniform sampler2D uNightTex;
-  uniform sampler2D uCloudTex;
+  uniform sampler2D uWatercolorTex;
   uniform float uTime;
-  uniform float uLandReady;
-  uniform float uTopoReady;
-  uniform float uNightReady;
-  uniform float uCloudReady;
+  uniform float uWatercolorReady;
   uniform float uShowInkMist;
   uniform float uMotion;
 
@@ -184,176 +178,43 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   ${GLSL_NOISE_3D}
 
   vec2 wrapEquirect(vec2 uv) {
-    return vec2(fract(uv.x), clamp(uv.y, 0.002, 0.998));
-  }
-
-  float sampleLandMask(vec2 uv) {
-    vec2 suv = wrapEquirect(uv);
-    float b = texture2D(uBaseLandTex, suv).r;
-    float h = texture2D(uLandTex, suv).r;
-    return mix(b, h, uLandReady);
-  }
-
-  float sampleTopo(vec2 uv) {
-    return texture2D(uTopoTex, wrapEquirect(uv)).r * uTopoReady;
+    return vec2(fract(uv.x), clamp(uv.y, 0.001, 0.999));
   }
 
   void main() {
     vec3 viewDir = normalize(vViewNormal);
     float ndotv = clamp(viewDir.z, 0.0, 1.0);
 
-    // 1. Razor-sharp unwarped geography (native 2x Retina coastlines, peninsulas & islands)
-    float landRaw = sampleLandMask(vUv);
-    vec2 dLand = vec2(0.0018, 0.0036);
-    float landBlur = (
-      sampleLandMask(vUv + vec2(dLand.x, 0.0)) +
-      sampleLandMask(vUv - vec2(dLand.x, 0.0)) +
-      sampleLandMask(vUv + vec2(0.0, dLand.y)) +
-      sampleLandMask(vUv - vec2(0.0, dLand.y))
-    ) * 0.25;
+    vec2 suv = wrapEquirect(vUv);
+    vec4 painted = texture2D(uWatercolorTex, suv);
 
-    // Multi-scale organic fluid warp (breaks geological plateau ovals into calligraphic watercolor puddles)
-    float drift = uMotion > 0.5 ? sin(uTime * 0.06) * 0.012 : 0.0;
-    float w1 = fbm4(vLocalPos * 3.6 + vec3(1.1 + drift, -0.7, 0.4)) - 0.5;
-    float w2 = fbm4(vLocalPos * 3.6 + vec3(-2.3, 1.9 + drift, -1.2)) - 0.5;
-    float w3 = fbm4(vLocalPos * 8.2 + vec3(0.5, 2.1, -0.8)) - 0.5;
-    vec3 warpedPos = vLocalPos + vec3(
-      w1 * 0.26 + w3 * 0.09,
-      w2 * 0.26 - w3 * 0.09,
-      (w1 - w2) * 0.20 + w3 * 0.07
-    );
+    // Subtle procedural fallback only before uWatercolorTex settles on ultra-slow networks
+    float baseLand = texture2D(uBaseLandTex, suv).r;
+    float fbWash = fbm4(vLocalPos * 4.5);
+    vec3 fbCol = mix(vec3(0.76, 0.74, 0.70), vec3(0.42, 0.40, 0.37), fbWash);
+    float fbAlpha = smoothstep(0.35, 0.65, baseLand) * 0.85;
 
-    float puddleA = fbm4(warpedPos * 3.5);
-    float puddleB = fbm4(warpedPos * 7.8 + vec3(3.1, -1.7, 0.9));
-    float cunStroke = ridged4(warpedPos * 12.0 + vec3(-0.6, 1.3, 0.4));
-    float brushGrain = fbm4(vLocalPos * 26.0 + vec3(-0.8, 1.4, 0.5));
-    float paperTooth = noise3(vLocalPos * 64.0);
+    vec3 col = mix(fbCol, painted.rgb, uWatercolorReady);
+    float rawAlpha = mix(fbAlpha, painted.a, uWatercolorReady);
 
-    float landMask = smoothstep(0.37, 0.61, landRaw + (brushGrain - 0.5) * 0.046);
+    // Gentle living shimmer strictly on warm mineral-gold coastal blooms (R - B > 0.14)
+    float goldWarmth = clamp((col.r - col.b - 0.12) * 3.2, 0.0, 1.0);
+    if (uMotion > 0.5 && goldWarmth > 0.01) {
+      float pulse = 0.5 + 0.5 * sin(uTime * 1.45 + suv.x * 58.0 + suv.y * 34.0);
+      col = clamp(col + vec3(0.045, 0.032, 0.008) * (goldWarmth * pulse), 0.0, 1.0);
+    }
 
-    // 2. Domain-warped Shanshui mountain bias + crisp dry-brush cun ridge accents (zero DEM oval ring!)
-    float tWarp = sampleTopo(vUv + vec2(w1 * 0.022, w2 * 0.022));
-    vec2 dT = vec2(0.0018, 0.0036);
-    float tE = sampleTopo(vUv + vec2(dT.x, 0.0));
-    float tW = sampleTopo(vUv - vec2(dT.x, 0.0));
-    float tN = sampleTopo(vUv + vec2(0.0, dT.y));
-    float tS = sampleTopo(vUv - vec2(0.0, dT.y));
-    float ridgeAccent = clamp((abs(tE - tW) + abs(tN - tS)) * 2.4, 0.0, 0.48) * (0.45 + 0.75 * cunStroke);
-    float topoBias = pow(clamp(tWarp, 0.0, 1.0), 0.75) * 0.24;
+    // Allow Dock "墨雾渲染" toggle to softly attenuate faint open-ocean wisps (< 0.30 alpha) while keeping continents 100% solid
+    float isFaintWisp = 1.0 - smoothstep(0.16, 0.38, rawAlpha);
+    rawAlpha *= mix(1.0, 0.35 + 0.65 * uShowInkMist, isFaintWisp);
 
-    float northAiry = smoothstep(0.56, 0.93, vLocalPos.y + (puddleA - 0.5) * 0.28 + (puddleB - 0.5) * 0.14);
+    // Organic FBM-modulated limb dissolution: melts cleanly into #F5F3EF rice paper with ZERO circular ring outline!
+    float rimNoise = fbm3(vLocalPos * 3.8 + vec3(1.3, -0.7, 0.5)) - 0.5;
+    float limbMelt = smoothstep(0.09, 0.36, ndotv + rimNoise * 0.12);
 
-    // 3. Three Discrete Overlapping Watercolor Glazes (淡墨铺底 + 中墨破染 + 焦墨点醒) with Capillary Wet Rims
-    float field1 = puddleA * 0.54 + puddleB * 0.46 + (brushGrain - 0.5) * 0.16 - northAiry * 0.18;
-    float glaze1 = smoothstep(0.22, 0.46, field1);
-    float rim1 = smoothstep(0.24, 0.31, field1) * (1.0 - smoothstep(0.31, 0.39, field1));
-
-    float field2 = puddleA * 0.44 + puddleB * 0.56 + topoBias * 0.90 + (cunStroke - 0.42) * 0.22 - northAiry * 0.24;
-    float glaze2 = smoothstep(0.46, 0.58, field2);
-    float rim2 = smoothstep(0.46, 0.515, field2) * (1.0 - smoothstep(0.515, 0.58, field2));
-
-    float field3 = puddleB * 0.40 + cunStroke * 0.42 + topoBias * 1.40 + (puddleA - 0.5) * 0.28 - northAiry * 0.28;
-    float glaze3 = smoothstep(0.58, 0.69, field3);
-    float rim3 = smoothstep(0.58, 0.63, field3) * (1.0 - smoothstep(0.63, 0.69, field3));
-
-    float coastRim =
-      smoothstep(0.40, 0.82, landRaw) *
-      (1.0 - smoothstep(0.54, 0.89, landBlur)) *
-      (0.38 + 0.62 * glaze1);
-
-    // Optical pigment depth tau calibrated 1:1 to earth-backdrop.webp percentiles [0.22, 0.33, 0.42, 0.535, 0.65, 0.73]
-    float tau = clamp(
-      0.21 +
-      glaze1 * 0.28 +
-      rim1 * 0.14 +
-      glaze2 * 0.40 +
-      rim2 * 0.22 +
-      glaze3 * 0.76 +
-      rim3 * 0.26 +
-      ridgeAccent * 0.38 +
-      coastRim * 0.28 +
-      (brushGrain - 0.5) * 0.22 +
-      (paperTooth - 0.5) * 0.10,
-      0.12,
-      2.15
-    );
-
-    // Beer-Lambert warm Song pine-soot + antique tea-umber transmittance over Xuan paper (#F5F3EF)
-    vec3 paperBase = vec3(0.961, 0.953, 0.937);
-    vec3 absorbK = vec3(0.95, 1.03, 1.15);
-    vec3 transmitted = paperBase * exp(-tau * absorbK);
-    vec3 inkFloor = vec3(0.125, 0.117, 0.106);
-    vec3 landCol = inkFloor + (transmitted - inkFloor) * 0.97;
-
-    // 4. Broad Luminous Amber-Gold Coastal Blooms (desert-safe threshold > 0.102, subtle harbor watercolor bleed)
-    vec3 nightC = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
-    vec2 dn1 = vec2(0.0036, 0.0072);
-    vec2 dn2 = vec2(0.0105, 0.0195);
-    vec3 nightMid = (
-      texture2D(uNightTex, wrapEquirect(vUv + vec2(dn1.x, 0.0))).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv - vec2(dn1.x, 0.0))).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv + vec2(0.0, dn1.y))).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv - vec2(0.0, dn1.y))).rgb
-    ) * 0.25;
-    vec3 nightWide = (
-      texture2D(uNightTex, wrapEquirect(vUv + dn2)).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv - dn2)).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv + vec2(dn2.x, -dn2.y))).rgb +
-      texture2D(uNightTex, wrapEquirect(vUv + vec2(-dn2.x, dn2.y))).rgb
-    ) * 0.25;
-
-    float cLum = max(0.0, (nightC.r * 0.72 + nightC.g * 0.28) - 0.102);
-    float mLum = max(0.0, (nightMid.r * 0.72 + nightMid.g * 0.28) - 0.094);
-    float wLum = max(0.0, (nightWide.r * 0.72 + nightWide.g * 0.28) - 0.088);
-    float cityHaloRaw = cLum * 0.16 + mLum * 0.42 + wLum * 0.42;
-
-    float habitable = (1.0 - smoothstep(0.84, 0.94, abs(vLocalPos.y))) * uNightReady;
-    float twinkle = uMotion > 0.5 ? (0.94 + 0.06 * sin(uTime * 1.4 + vUv.x * 72.0 + vUv.y * 42.0)) : 1.0;
-
-    float coastalBleedMask = smoothstep(0.16, 0.55, max(landRaw, landBlur));
-    float cityWash = smoothstep(0.002, 0.056, cityHaloRaw) * coastalBleedMask * habitable;
-    float cityCore = smoothstep(0.010, 0.112, cLum) * landMask * habitable * twinkle;
-
-    vec3 ochreBloom = vec3(0.92, 0.75, 0.47);
-    vec3 goldCore = vec3(1.00, 0.90, 0.63);
-    vec3 ivorySpark = vec3(1.00, 0.98, 0.90);
-    landCol = mix(landCol, ochreBloom, clamp(cityWash * 0.88, 0.0, 0.90));
-    landCol = mix(landCol, goldCore, clamp(cityCore * 0.92, 0.0, 0.94));
-    landCol = clamp(landCol + ivorySpark * (pow(cityCore, 1.1) * 0.40), 0.0, 1.0);
-
-    // 5. Stepped Watercolor Ocean Cloud Wisps cradling 3D curvature (warm tea-ivory, ZERO dark circular ring!)
-    float cloudDrift = uMotion > 0.5 ? uTime * 0.0022 : 0.0;
-    vec2 cUv1 = wrapEquirect(vec2(vUv.x + cloudDrift + w1 * 0.016, vUv.y + w2 * 0.016));
-    vec2 cUv2 = wrapEquirect(vec2(vUv.x + cloudDrift * 1.25 + 0.024 * sin(vUv.y * 8.0), vUv.y));
-    float procCloud = clamp(0.46 + puddleA * 0.38 + puddleB * 0.26, 0.0, 1.0);
-    float texCloud = texture2D(uCloudTex, cUv1).r * 0.58 + texture2D(uCloudTex, cUv2).r * 0.42;
-    float cloudField = mix(procCloud, texCloud, uCloudReady) + (puddleA - 0.5) * 0.26 + (puddleB - 0.5) * 0.18;
-    float mistWeight = 0.42 + 0.58 * uShowInkMist;
-    float cloudGlaze1 = smoothstep(0.50, 0.66, cloudField) * mistWeight;
-    float cloudGlaze2 = smoothstep(0.68, 0.80, cloudField) * mistWeight;
-
-    float limbMelt = smoothstep(0.07, 0.26, ndotv + (puddleA - 0.5) * 0.14);
-    float northLimbFade = 1.0 - northAiry * 0.42;
-
-    vec3 oceanCloudCol = mix(
-      vec3(0.855, 0.840, 0.816),
-      vec3(0.690, 0.672, 0.644),
-      cloudGlaze2
-    );
-    float wispBreak = smoothstep(0.24, 0.64, puddleA * 0.62 + puddleB * 0.38);
-    float oceanRimBand =
-      smoothstep(0.05, 0.68, 1.0 - ndotv) *
-      smoothstep(0.14, 0.42, ndotv + (puddleA - 0.5) * 0.18) *
-      wispBreak;
-    float oceanAlpha = (cloudGlaze1 * 0.34 + cloudGlaze2 * 0.30) * oceanRimBand;
-
-    float washOpacity = smoothstep(0.12, 0.65, tau) * 0.22 + 0.74;
-    float effectiveLandMask = max(landMask, cityWash * 0.55);
-    float landAlpha = effectiveLandMask * limbMelt * northLimbFade * washOpacity;
-    float finalAlpha = clamp(max(oceanAlpha * (1.0 - effectiveLandMask), landAlpha), 0.0, 0.96);
+    float finalAlpha = clamp(rawAlpha * limbMelt, 0.0, 0.97);
     if (finalAlpha < 0.004) discard;
-    vec3 finalCol = mix(oceanCloudCol, landCol, effectiveLandMask);
-    gl_FragColor = vec4(finalCol, finalAlpha);
+    gl_FragColor = vec4(col, finalAlpha);
   }
 `;
 
@@ -674,7 +535,7 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
     vColor = vec3(0.84, 0.79, 0.70);
     float rimBias = (1.0 - smoothstep(0.28, 0.56, viewNormal.z)) * smoothstep(0.06, 0.24, viewNormal.z);
-    vDepthAlpha = 0.014 * rimBias * flicker * uMistReveal;
+    vDepthAlpha = 0.004 * rimBias * flicker * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
     float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.55 : 1.0;
     gl_PointSize = aSize * rainBoost * uPixelRatio * uScalePx;
@@ -969,21 +830,14 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     baseLandTex.minFilter = THREE.LinearFilter;
     baseLandTex.needsUpdate = true;
 
-    const placeholderTopo = createNeutralTexture(76, 76, 76);
-    const placeholderNight = createNeutralTexture(0, 0, 0);
     const placeholderCloud = createNeutralTexture(0, 0, 0);
+    const placeholderWatercolor = createNeutralTexture(245, 243, 239);
 
     const earthUniforms = {
       ...sharedUniforms,
       uBaseLandTex: { value: baseLandTex as THREE.Texture },
-      uLandTex: { value: baseLandTex as THREE.Texture },
-      uTopoTex: { value: placeholderTopo as THREE.Texture },
-      uNightTex: { value: placeholderNight as THREE.Texture },
-      uCloudTex: { value: placeholderCloud as THREE.Texture },
-      uLandReady: { value: 0.0 },
-      uTopoReady: { value: 0.0 },
-      uNightReady: { value: 0.0 },
-      uCloudReady: { value: 0.0 },
+      uWatercolorTex: { value: placeholderWatercolor as THREE.Texture },
+      uWatercolorReady: { value: 0.0 },
       uShowInkMist: { value: 1.0 },
     };
 
@@ -994,54 +848,17 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     };
 
     const loadedTextures: THREE.Texture[] = [];
-    let coreSettledCount = 0;
-    let loadProgressBoost = 0;
-    let landLoaded = false;
-    let topoLoaded = false;
-    let nightLoaded = false;
-    let cloudLoaded = false;
-    let cloudFetchStarted = false;
+    let watercolorLoaded = false;
+    let watercolorReady = 0.0;
     let earthCoreReady = false;
     let sceneRevealed = false;
     let firstFrameFired = false;
     let earthRevealedAt: number | null = null;
     let clockTime = 0;
-
-    let landReady = 0.0;
-    let topoReady = 0.0;
-    let nightReady = 0.0;
-    let cloudReady = 0.0;
     let mistRevealLinear = 0.0;
     let disposed = false;
 
     const texLoader = new THREE.TextureLoader();
-    const loadMap = (
-      url: string,
-      onApply: (tex: THREE.Texture) => void,
-      onSettled: () => void
-    ) => {
-      texLoader.load(
-        url,
-        (tex) => {
-          if (disposed) {
-            tex.dispose();
-            return;
-          }
-          tex.wrapS = THREE.RepeatWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.anisotropy = maxAniso;
-          tex.colorSpace = THREE.NoColorSpace;
-          tex.needsUpdate = true;
-          loadedTextures.push(tex);
-          onApply(tex);
-          onSettled();
-        },
-        undefined,
-        () => {
-          if (!disposed) onSettled();
-        }
-      );
-    };
 
     const maybeRevealScene = () => {
       if (disposed || sceneRevealed || !firstFrameFired || !earthCoreReady) return;
@@ -1049,20 +866,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       earthRevealedAt = clockTime;
       setWebglReady(true);
       onLoadStateChangeRef.current?.("ready", 100);
-      if (!cloudFetchStarted) {
-        cloudFetchStarted = true;
-        loadMap(
-          "/textures/earth-clouds.webp",
-          (tex) => {
-            cloudUniforms.uCloudTex.value = tex;
-            earthUniforms.uCloudTex.value = tex;
-            cloudLoaded = true;
-          },
-          () => {
-            wakeLoopRef.current();
-          }
-        );
-      }
       wakeLoopRef.current();
     };
 
@@ -1073,62 +876,37 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       wakeLoopRef.current();
     };
 
-    const markCoreSettled = (progressWeight: number) => {
-      if (disposed) return;
-      coreSettledCount += 1;
-      loadProgressBoost = Math.min(50, loadProgressBoost + progressWeight);
-      if (!earthCoreReady) {
-        onLoadStateChangeRef.current?.("textures", Math.min(92, 42 + loadProgressBoost));
-      }
-      if (coreSettledCount >= 3) {
-        activateEarthCore();
-      }
-      wakeLoopRef.current();
-    };
-
     const coreSafetyTimer = window.setTimeout(() => {
       activateEarthCore();
-    }, 2200);
+    }, 3000);
 
-    // Stage 1: Load core Earth WebP textures first; defer cloud texture until core Earth reveals
-    loadMap(
-      "/textures/earth-land-mask.webp",
+    // Stage 1: Load 2048x1024 hand-painted Song watercolor equirectangular atlas BEFORE revealing canvas (zero post-load shift!)
+    onLoadStateChangeRef.current?.("textures", 68);
+    texLoader.load(
+      "/textures/earth-sumi-watercolor.webp",
       (tex) => {
-        earthUniforms.uLandTex.value = tex;
-        if (!sceneRevealed) {
-          earthUniforms.uLandReady.value = 1.0;
-          landReady = 1.0;
+        if (disposed) {
+          tex.dispose();
+          return;
         }
-        landLoaded = true;
-        wakeLoopRef.current();
-      },
-      () => markCoreSettled(24)
-    );
-    loadMap(
-      "/textures/earth-topo.webp",
-      (tex) => {
-        earthUniforms.uTopoTex.value = tex;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = maxAniso;
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.needsUpdate = true;
+        loadedTextures.push(tex);
+        earthUniforms.uWatercolorTex.value = tex;
         if (!sceneRevealed) {
-          earthUniforms.uTopoReady.value = 1.0;
-          topoReady = 1.0;
+          earthUniforms.uWatercolorReady.value = 1.0;
+          watercolorReady = 1.0;
         }
-        topoLoaded = true;
-        wakeLoopRef.current();
+        watercolorLoaded = true;
+        activateEarthCore();
       },
-      () => markCoreSettled(14)
-    );
-    loadMap(
-      "/textures/earth-night.webp",
-      (tex) => {
-        earthUniforms.uNightTex.value = tex;
-        if (!sceneRevealed) {
-          earthUniforms.uNightReady.value = 1.0;
-          nightReady = 1.0;
-        }
-        nightLoaded = true;
-        wakeLoopRef.current();
-      },
-      () => markCoreSettled(14)
+      undefined,
+      () => {
+        if (!disposed) activateEarthCore();
+      }
     );
 
     // 1. Layer 1: Sculptural Sumi-e Watercolor Earth Sphere (rotation.y = -PI/2 aligns SphereGeometry UV with latLngToVector3)
@@ -1495,22 +1273,9 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       sharedUniforms.uTime.value = clockTime;
 
-      if (landLoaded && landReady < 1.0) {
-        landReady = reducedMotion ? 1.0 : Math.min(1.0, landReady + dt * 3.0);
-        earthUniforms.uLandReady.value = landReady;
-      }
-      if (topoLoaded && topoReady < 1.0) {
-        topoReady = reducedMotion ? 1.0 : Math.min(1.0, topoReady + dt * 2.8);
-        earthUniforms.uTopoReady.value = topoReady;
-      }
-      if (nightLoaded && nightReady < 1.0) {
-        nightReady = reducedMotion ? 1.0 : Math.min(1.0, nightReady + dt * 2.4);
-        earthUniforms.uNightReady.value = nightReady;
-      }
-      if (cloudLoaded && cloudReady < 1.0) {
-        cloudReady = reducedMotion ? 1.0 : Math.min(1.0, cloudReady + dt * 2.2);
-        cloudUniforms.uCloudReady.value = cloudReady;
-        earthUniforms.uCloudReady.value = cloudReady;
+      if (watercolorLoaded && watercolorReady < 1.0) {
+        watercolorReady = reducedMotion ? 1.0 : Math.min(1.0, watercolorReady + dt * 3.2);
+        earthUniforms.uWatercolorReady.value = watercolorReady;
       }
 
       const mistStageElapsed =
@@ -1524,7 +1289,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       const mistEase = 1 - Math.pow(1 - mistRevealLinear, 3);
       sharedUniforms.uMistReveal.value = mistEase;
 
-      const inkActive = showInkMistRef.current && mistEase > 0.005;
       earthUniforms.uShowInkMist.value = showInkMistRef.current ? mistEase : 0.0;
       cloudMesh.visible = false;
       landPoints.visible = false;
@@ -1782,10 +1546,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         poseSettling ||
         targetRotRef.current ||
         pulseBoostRef.current > 0.01 ||
-        (landLoaded && landReady < 1.0) ||
-        (topoLoaded && topoReady < 1.0) ||
-        (nightLoaded && nightReady < 1.0) ||
-        (cloudLoaded && cloudReady < 1.0) ||
+        (watercolorLoaded && watercolorReady < 1.0) ||
         (sceneRevealed && mistRevealLinear < 1.0)
       ) {
         rafId = requestAnimationFrame(renderFrame);
@@ -1938,8 +1699,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       canvas.removeEventListener("pointerleave", onPointerLeave);
 
       baseLandTex.dispose();
-      placeholderTopo.dispose();
-      placeholderNight.dispose();
+      placeholderWatercolor.dispose();
       placeholderCloud.dispose();
       for (const tex of loadedTextures) {
         tex.dispose();
