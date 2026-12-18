@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
 """
-3D Sculptural Qianli-Jiangshan Sumi-e Earth Compiler:
-Taller Mountains + Full Antarctica + Real Global Biomes (Grassland Green, Snowfield White, Desert Ash-Grey)
-+ Liquid Song Shui-Tu Ocean & 4-Stratum Biome-Aware Particles (`scripts/bake-sumi-earth.py` / `npm run bake:sumi`).
+Song-Dynasty Shanshui Ink-Wash (水墨山水) 3D Earth Compiler v6.0:
+  - Authentic `计白当黑 · 勾皴擦点染 · 云断山腰 · 浅绛淡设色` Sumi-e Physics (`scripts/bake-sumi-earth.py`).
+  - Inspired by MoXi (Chu & Tai), Bousseau et al. watercolor edge-darkening, Strassmann hairy-brush `飞白`,
+    Ma Yuan's *Twelve Water Studies* (`马远《水图》`), and LingDong's `shan-shui-inf`.
 
 Compiles:
-  1. `public/textures/earth-sumi-watercolor.webp` (1536x768 LOSSLESS `exact=True` 4-channel physics field):
-       - Channel R: Signed Coastline & Offshore Shelf Distance Field (`128/255` = exact shore).
-       - Channel G: Sculptural 3D Topographic Elevation & Mountain Ridge Field `H(u,v) in [0..1]`.
-       - Channel B: Dual-Domain Field (`inland`: Tyler Hobbs deformed watercolor wash pools; `ocean`: bathymetry & gyres).
-       - Channel A: `128 + round(127 * biome_moisture)` (`>= 128` premultiply-safe everywhere!):
-                    * `0.00 .. 0.34`: Arid Deserts & Gobi Steppe (Sahara, Arabia, Taklamakan/Gobi, Outback, Namib, Mojave, Atacama) -> Ash-Grey & Weathered Gobi Sand (`大漠苍灰砂岩`).
-                    * `0.35 .. 0.56`: Transitional Sumi Inkstone & Semi-Arid Foothills.
-                    * `0.57 .. 1.00`: Verdant Grasslands, Savannas & Monsoon/Temperate Forests (Hulunbuir/Eurasian Steppe, Jiangnan, Savanna, Europe, Prairies, Pampas/Amazon) -> Song Mineral Grassland & Malachite Green (`千里江山草绿/石绿`).
-                    (Snowfields & Alpine Snowcaps are evaluated in high-res 3D shader from latitude, Greenland/Antarctica masks, and 3D ridge elevation so snow overlays arid & humid mountains cleanly without false green halos!)
+  1. `public/textures/earth-sumi-watercolor.webp` (1536x768 LOSSLESS `exact=True` 4-channel field):
+       - Channel R: Signed Coastline & Shelf Distance Field (`128/255` = exact shore, full Antarctica preserved).
+       - Channel G: Crisp Shanshui 3D Ridge-Spine & Valley-Carved Elevation Field `H(u,v) in [0..1]`.
+       - Channel B: Dual-Domain Field (`inland`: multi-glaze Tyler Hobbs deformed watercolor wash puddles with
+                    crisp wash boundaries for Bousseau capillary edge-darkening; `ocean`: shelf & gyre streamfunction).
+       - Channel A: `128 + round(127 * biome_moisture)` (`>= 128` premultiply-safe):
+                    * `0.00 .. 0.34`: Arid Deserts & Gobi -> Song `浅绛苍灰` dry-brush stippled wash.
+                    * `0.35 .. 0.57`: Pure Five-Ink Sumi Mountain & Foothill Core (`墨骨主体`).
+                    * `0.58 .. 1.00`: Grasslands, Steppes & Forests -> Translucent Song `汁绿/石绿` botanical glaze.
   2. `src/components/globe/sumiRidgeData.ts`:
-       - 860 sweeping coast-hugging quadratic Bezier ocean-current sub-arcs (`SUMI_OCEAN_ARC_B64`).
-       - 4,800 3D-elevation-matched clustered particles (`SUMI_INK_PARTICLE_B64`):
-         * `kind = 0` (1,550): Clustered windward headland & archipelago `母子飞墨` droplets.
-         * `kind = 1` (1,250): Elevated 3D mountain-crest `焦墨点苔` + floating `山岚浮雾` vapor motes.
-         * `kind = 2` (1,200): Volumetric ascending golden-ivory metropolitan & 6-hub starlight embers.
-         * `kind = 3` (800): Biome Spirit Particles — drifting polar/alpine snow crystals (`飞雪冰晶`), grassland malachite-moss `石绿点翠`, and Gobi/Sahara ash-sand wind motes (`大漠风沙`).
+       - 220 non-crossing RK4-curved 3D mountain-spine calligraphic strokes (`SUMI_RIDGE_STROKE_B64`).
+       - 860 coast-hugging quadratic Bezier Ma-Yuan water-vein current arcs (`SUMI_OCEAN_ARC_B64`).
+       - 4,800 3D-elevation-matched clustered `点苔 / 飞墨 / 流金 / 飞雪点翠` particles (`SUMI_INK_PARTICLE_B64`).
 """
 
 import base64
@@ -30,12 +28,12 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage
 
-ROOT = "/working_dir/c_9115f5006ae0fafc/mango-home"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 OUT_TEX = f"{ROOT}/public/textures/earth-sumi-watercolor.webp"
 OUT_TS = f"{ROOT}/src/components/globe/sumiRidgeData.ts"
 
 W, H = 1536, 768
-rng = np.random.default_rng(20261219)
+rng = np.random.default_rng(20261221)
 
 land_u8 = np.asarray(
     Image.open(f"{ROOT}/public/textures/earth-land-mask.webp").convert("L").resize((W, H), Image.Resampling.BICUBIC),
@@ -152,7 +150,7 @@ def spherical_gaussian(arr, sig):
     return out
 
 
-print("[1/3] Compiling 3D Relief + Real Global Biomes (Grassland/Snowfield/Desert) + Liquid Ocean 4-Channel Field...")
+print("[1/3] Compiling Song-Dynasty Shanshui 4-Channel Field (Crisp Ridge Spines + Deformed Watercolor Washes + Biomes)...")
 
 sdf_norm = np.where(
     signed_dist >= 0.0,
@@ -160,54 +158,55 @@ sdf_norm = np.where(
     0.5 + 0.5 * np.tanh(signed_dist / 26.0),
 ).astype(np.float32)
 
-topo_f = spherical_gaussian(topo_raw, 1.5)
-topo_m = spherical_gaussian(topo_raw, 4.6)
-topo_b = spherical_gaussian(topo_raw, 13.5)
+topo_f = spherical_gaussian(topo_raw, 1.35)
+topo_m = spherical_gaussian(topo_raw, 4.4)
+topo_b = spherical_gaussian(topo_raw, 13.0)
 
 dty, dtx = np.gradient(topo_f)
 pole_grad_taper = smoothstep(88.0, 76.0, np.abs(lat_grid))
 dtx_phys = (dtx / np.maximum(0.14, clat)) * pole_grad_taper
 grad_mag = np.hypot(dtx_phys, dty * pole_grad_taper)
 
-dog_fine = np.maximum(0.0, topo_f - topo_m * 0.95)
-dog_broad = np.maximum(0.0, topo_m - topo_b * 0.91)
+dog_fine = np.maximum(0.0, topo_f - topo_m * 0.94)
+dog_broad = np.maximum(0.0, topo_m - topo_b * 0.90)
 
 warp_x = fbm3d(sx * 2.8 + 0.5, sy * 2.8 - 0.9, sz * 2.8 + 0.3, octaves=3) - 0.5
 warp_y = fbm3d(sx * 2.8 - 1.7, sy * 2.8 + 1.4, sz * 2.8 - 0.8, octaves=3) - 0.5
 warp_z = fbm3d(sx * 2.8 + 2.1, sy * 2.8 + 0.4, sz * 2.8 - 1.5, octaves=3) - 0.5
-wsx, wsy, wsz = sx + warp_x * 0.18, sy + warp_y * 0.18, sz + warp_z * 0.18
+wsx, wsy, wsz = sx + warp_x * 0.17, sy + warp_y * 0.17, sz + warp_z * 0.17
 
-tectonic_ridges = ridged3d(wsx * 9.0 + 1.3, wsy * 10.2 - 0.8, wsz * 9.0 + 2.1, octaves=4)
-valley_carve = 0.34 + 0.66 * smoothstep(0.22, 0.74, fbm3d(wsx * 6.5 - 1.7, wsy * 9.4 + 1.1, wsz * 6.5 + 0.6, octaves=3))
-island_arc_lift = np.exp(-dist_inland / 4.5) * smoothstep(0.3, 2.2, dist_inland) * 0.34
+# Sharper Chinese Shanshui folded mountain spines (`折带/斧劈山骨`) + carved river gorges (`云谷断山`)
+tectonic_ridges = ridged3d(wsx * 9.6 + 1.3, wsy * 10.8 - 0.8, wsz * 9.6 + 2.1, octaves=4)
+valley_carve = 0.28 + 0.72 * smoothstep(0.24, 0.76, fbm3d(wsx * 6.8 - 1.7, wsy * 9.6 + 1.1, wsz * 6.8 + 0.6, octaves=3))
+island_arc_lift = np.exp(-dist_inland / 4.5) * smoothstep(0.3, 2.2, dist_inland) * 0.36
 
 elev_raw = (
-    np.tanh((dog_fine * 7.4 + dog_broad * 4.2 + grad_mag * 13.8) * 1.30) * 0.58
-    + np.tanh(topo_m * 1.85) * 0.44 * valley_carve * (0.48 + 0.52 * tectonic_ridges)
-    + tectonic_ridges * 0.24 * smoothstep(0.03, 0.30, topo_b + 0.08)
+    np.tanh((dog_fine * 8.2 + dog_broad * 4.5 + grad_mag * 14.5) * 1.34) * 0.60
+    + np.tanh(topo_m * 1.90) * 0.44 * valley_carve * (0.42 + 0.58 * tectonic_ridges)
+    + (tectonic_ridges ** 1.15) * 0.25 * smoothstep(0.03, 0.30, topo_b + 0.08)
     + island_arc_lift
 )
 
 ant_pole_blend = smoothstep(-80.0, -88.5, lat_grid)
-isotropic_ant_dome = 0.34 + 0.28 * tectonic_ridges * valley_carve
+isotropic_ant_dome = 0.35 + 0.30 * tectonic_ridges * valley_carve
 elev_blended = elev_raw * (1.0 - ant_pole_blend) + isotropic_ant_dome * ant_pole_blend
 
 ridge_field = np.clip(elev_blended * smoothstep(0.18, 0.64, land_clean), 0.0, 0.99)
-ridge_field = spherical_gaussian(ridge_field, 0.80)
+ridge_field = spherical_gaussian(ridge_field, 0.72)
 for r_pole in range(H - 12, H):
     w_zonal = smoothstep(H - 13.0, H - 1.5, float(r_pole))
     row_mean = float(np.mean(ridge_field[r_pole]))
     ridge_field[r_pole] = ridge_field[r_pole] * (1.0 - w_zonal) + row_mean * w_zonal
 
 
-# Channel B (Land): Stacked Tyler Hobbs Deformed Watercolor Wash Pools
+# Channel B (Land): Multi-Glaze Tyler Hobbs Deformed Watercolor Wash Pools with Definite Ragged Edges
 def deform_poly(pts, bleed, iters):
     cur = list(pts)
     for it in range(iters):
-        if len(cur) > 140:
+        if len(cur) > 160:
             break
         nxt = []
-        decay = 0.60 ** it
+        decay = 0.58 ** it
         n = len(cur)
         for i in range(n):
             ax, ay = cur[i]
@@ -219,9 +218,9 @@ def deform_poly(pts, bleed, iters):
                 nxt.append((0.5 * (ax + bx), 0.5 * (ay + by)))
                 continue
             nx_p, ny_p = -dy / elen, dx / elen
-            gn = (rng.random() + rng.random() + rng.random() - 1.5) * 0.90
-            gt = (rng.random() - 0.5) * 0.22
-            disp = gn * min(elen * 0.40, bleed * decay)
+            gn = (rng.random() + rng.random() + rng.random() - 1.5) * 0.94
+            gt = (rng.random() - 0.5) * 0.24
+            disp = gn * min(elen * 0.44, bleed * decay)
             nxt.append((ax + dx * (0.5 + gt) + nx_p * disp, ay + dy * (0.5 + gt) + ny_p * disp))
         cur = nxt
     return cur
@@ -240,42 +239,50 @@ def paint_wash_tier(count, prob_map, rx_range, alpha_range):
     for idx in chosen:
         cy, cx = divmod(int(idx), W)
         rx = float(rng.uniform(*rx_range))
-        ry = rx * float(rng.uniform(0.45, 0.78))
-        ang = float(rng.uniform(-0.58, 0.58))
+        ry = rx * float(rng.uniform(0.42, 0.76))
+        ang = float(rng.uniform(-0.62, 0.62))
         ca, sa = math.cos(ang), math.sin(ang)
         pts = []
-        for k in range(12):
-            th = (k / 12.0) * 2.0 * math.pi
-            mr = 0.72 + rng.random() * 0.48
+        for k in range(13):
+            th = (k / 13.0) * 2.0 * math.pi
+            mr = 0.68 + rng.random() * 0.54
             lx, ly = math.cos(th) * rx * mr, math.sin(th) * ry * mr
             pts.append((cx + lx * ca - ly * sa, cy + lx * sa + ly * ca))
-        poly = deform_poly(pts, rx * 0.35, 3)
+        poly = deform_poly(pts, rx * 0.38, 3)
+        # Alpha >= 14 (> 0.055) avoids Skia/8-bit banding and builds distinct watercolor wash boundaries!
         a_fill = int(rng.integers(alpha_range[0], alpha_range[1] + 1))
-        for shift_x in (0, W if cx < 110 else (-W if cx > W - 110 else None)):
+        for shift_x in (0, W if cx < 120 else (-W if cx > W - 120 else None)):
             if shift_x is None:
                 continue
             sp = [(x + shift_x, y) for x, y in poly] if shift_x != 0 else poly
             wash_draw.polygon(sp, fill=(0, 0, 0, a_fill))
 
 
-paint_wash_tier(1400, (0.35 + 0.55 * macro_flow) * land_bin, (24.0, 72.0), (10, 20))
-paint_wash_tier(1200, (0.20 + 0.55 * mid_flow + 0.60 * ridge_field) * land_bin, (14.0, 38.0), (12, 24))
-paint_wash_tier(720, (0.05 + 0.95 * ridge_field) * land_bin, (9.0, 24.0), (14, 26))
+# Crisp overlapping Sumi wash glazes (清墨铺底 -> 淡墨分染 -> 重墨积染 -> 焦墨醒骨)
+paint_wash_tier(1150, (0.30 + 0.60 * macro_flow) * land_bin, (26.0, 76.0), (14, 24))
+paint_wash_tier(1050, (0.18 + 0.52 * mid_flow + 0.65 * ridge_field) * land_bin, (14.0, 40.0), (16, 30))
+paint_wash_tier(780, (0.04 + 0.96 * (ridge_field ** 1.2)) * land_bin, (8.0, 22.0), (20, 36))
+paint_wash_tier(520, np.exp(-dist_inland / 7.5) * land_bin, (8.0, 20.0), (16, 28))
 
 puddle_ink = 1.0 - (np.asarray(wash_canvas, dtype=np.float32)[..., 0] / 255.0)
-puddle_ink = spherical_gaussian(puddle_ink, 0.85)
+# Keep wash pool edges crisp (sigma=0.60) so Bousseau edgeDarken in GLSL detects true watercolor rims!
+puddle_ink = spherical_gaussian(puddle_ink, 0.60)
 
-wetness_raw = 0.18 + 0.28 * smoothstep(0.16, 0.86, macro_flow * 0.58 + mid_flow * 0.42) + puddle_ink * 0.72 * (1.0 - ant_pole_blend)
-w_q = np.percentile(wetness_raw[land_bin & (lat_grid > -60.0)], [2.0, 25.0, 50.0, 78.0, 98.0])
-land_wetness = np.interp(wetness_raw, w_q, [0.12, 0.34, 0.54, 0.74, 0.94]).astype(np.float32)
+wetness_raw = (
+    0.14
+    + 0.24 * smoothstep(0.18, 0.84, macro_flow * 0.55 + mid_flow * 0.45)
+    + puddle_ink * 0.82 * (1.0 - ant_pole_blend)
+)
+w_q = np.percentile(wetness_raw[land_bin & (lat_grid > -60.0)], [3.0, 24.0, 50.0, 77.0, 97.5])
+land_wetness = np.interp(wetness_raw, w_q, [0.08, 0.30, 0.52, 0.75, 0.96]).astype(np.float32)
 
-# Channel B (Ocean): Translucent Bathymetry & Planetary Gyres
+# Channel B (Ocean): Shelf Water-Mouth & Ma Yuan Gyre Stream Field
 mid_ocean_ridge = ridged3d(wsx * 3.4 - 0.9, wsy * 3.4 + 1.4, wsz * 3.4 - 0.5, octaves=3)
 gyre_lat = np.sin(lat_r * 3.0) * np.cos(lat_r) - 0.38 * np.exp(-((lat_grid + 56.0) / 8.5) ** 2)
 gyre_turb = fbm3d(sx * 1.8 + 1.2, sy * 2.2 - 0.7, sz * 1.8 + 0.4, octaves=3) - 0.5
 ocean_stream_psi = (gyre_lat * 0.85 + gyre_turb * 0.26) * smoothstep(0.0, 14.0, dist_ocean) * smoothstep(82.0, 66.0, np.abs(lat_grid))
 
-shelf_bathy = np.exp(-dist_ocean / 11.0) * 0.24
+shelf_bathy = np.exp(-dist_ocean / 11.0) * 0.26
 trench_dip = np.exp(-((dist_ocean - 14.0) / 6.5) ** 2) * 0.16
 ocean_bathy = np.clip(
     0.48 + shelf_bathy - trench_dip + 0.26 * ocean_stream_psi + 0.24 * (mid_ocean_ridge - 0.45) * smoothstep(5.0, 24.0, dist_ocean),
@@ -283,17 +290,16 @@ ocean_bathy = np.clip(
     0.97,
 ).astype(np.float32)
 
-land_blend = smoothstep(-1.5, 1.5, signed_dist)
+land_blend = smoothstep(-1.4, 1.4, signed_dist)
 dual_b_field = land_wetness * land_blend + ocean_bathy * (1.0 - land_blend)
-dual_b_field = ndimage.gaussian_filter(dual_b_field, sigma=(0.55, 0.55), mode=("nearest", "wrap"))
+dual_b_field = ndimage.gaussian_filter(dual_b_field, sigma=(0.45, 0.45), mode=("nearest", "wrap"))
 for r_pole in range(H - 12, H):
     w_zonal = smoothstep(H - 13.0, H - 1.5, float(r_pole))
     row_mean = float(np.mean(dual_b_field[r_pole]))
     dual_b_field[r_pole] = dual_b_field[r_pole] * (1.0 - w_zonal) + row_mean * w_zonal
 
 
-# ── Channel A (128..255): REAL GLOBAL BIOME MOISTURE & ECOLOGY FIELD ──
-# Warped latitude/longitude coordinates so biome transitions look like hand-painted Song mineral washes!
+# ── Channel A (128..255): SONG QIANJIANG / DAN-SHESE (浅绛淡设色) GLOBAL BIOME FIELD ──
 b_lat = lat_grid + (macro_flow - 0.5) * 8.5 + (mid_flow - 0.5) * 3.8
 b_lon = lon_grid + (macro_flow - 0.5) * 11.0 + (mid_flow - 0.5) * 4.5
 
@@ -305,56 +311,53 @@ def soft_region(lat_c, lon_c, lat_r_deg, lon_r_deg, power=1.25):
     return np.power(smoothstep(1.28, 0.25, dist), power)
 
 
-# 1) Major World Deserts & Gobi Arid Belts -> Ash-Grey & Weathered Sandstone (low moisture -> 0.04..0.24)
 desert_field = np.zeros((H, W), dtype=np.float32)
 desert_regions = [
-    (23.5, 11.0, 9.5, 26.0, 1.00),    # Sahara Desert (West to Red Sea)
-    (24.0, 46.0, 8.5, 13.0, 0.96),    # Arabian Desert & Rub' al Khali
-    (31.5, 56.5, 5.5, 10.5, 0.86),    # Iranian / Dasht-e Kavir / Balochistan
-    (41.5, 62.0, 5.0, 10.5, 0.82),    # Karakum & Kyzylkum (Central Asia)
+    (23.5, 11.0, 9.5, 26.0, 1.00),    # Sahara Desert
+    (24.0, 46.0, 8.5, 13.0, 0.96),    # Arabian Desert
+    (31.5, 56.5, 5.5, 10.5, 0.86),    # Iranian Plateau
+    (41.5, 62.0, 5.0, 10.5, 0.82),    # Karakum & Kyzylkum
     (27.0, 71.5, 4.2, 4.8, 0.85),     # Thar Desert
-    (40.5, 84.5, 4.5, 9.5, 0.98),     # Taklamakan Desert (Tarim Basin)
-    (42.5, 102.5, 4.8, 12.5, 0.94),   # Gobi, Alashan & Badain Jaran Deserts
-    (36.8, 95.0, 3.2, 6.5, 0.82),     # Qaidam Arid Basin
-    (-24.5, 128.5, 6.5, 13.5, 0.96),  # Australian Outback (Great Victoria / Gibson / Simpson)
-    (-23.5, 18.5, 6.5, 5.8, 0.88),    # Namib & Kalahari Deserts
-    (32.5, -111.5, 7.5, 8.0, 0.88),   # Mojave, Sonoran & Great Basin
-    (-24.5, -69.0, 8.5, 3.5, 0.90),   # Atacama Desert
-    (-44.0, -68.0, 7.0, 4.0, 0.76),   # Patagonian Arid Steppe
-    (9.0, 47.0, 5.0, 5.5, 0.78),      # Horn of Africa / Somali Arid Belt
+    (40.5, 84.5, 4.5, 9.5, 0.98),     # Taklamakan Desert
+    (42.5, 102.5, 4.8, 12.5, 0.94),   # Gobi & Alashan Deserts
+    (36.8, 95.0, 3.2, 6.5, 0.82),     # Qaidam Basin
+    (-24.5, 128.5, 6.5, 13.5, 0.96),  # Australian Outback
+    (-23.5, 18.5, 6.5, 5.8, 0.88),    # Namib & Kalahari
+    (32.5, -111.5, 7.5, 8.0, 0.88),   # Mojave & Sonoran
+    (-24.5, -69.0, 8.5, 3.5, 0.90),   # Atacama
+    (-44.0, -68.0, 7.0, 4.0, 0.76),   # Patagonian Steppe
+    (9.0, 47.0, 5.0, 5.5, 0.78),      # Horn of Africa
 ]
 for lc, lnc, lr, lnr, w_amp in desert_regions:
     desert_field = np.maximum(desert_field, soft_region(lc, lnc, lr, lnr) * w_amp)
 
-# 2) Major World Grasslands, Savannas & Lush Monsoon/Temperate Forests -> Song Mineral Green (high moisture -> 0.62..0.98)
 green_field = np.zeros((H, W), dtype=np.float32)
 green_regions = [
-    (49.5, 115.0, 5.5, 13.0, 0.92),   # Hulunbuir, Xilingol & Eastern Mongolian Grasslands!
-    (51.5, 78.0, 5.5, 34.0, 0.86),    # Eurasian / Kazakh-Siberian Steppe & Forest-Steppe Belt!
-    (25.5, 113.0, 9.5, 11.5, 0.94),   # Jiangnan, Lingnan, Sichuan & East China Hills!
-    (16.0, 102.5, 9.0, 9.5, 0.96),    # Indo-China Monsoon Grasslands & Forests
-    (-1.5, 114.0, 9.5, 24.0, 0.96),   # Malay-Indonesian Archipelago & Borneo/Java/New Guinea
-    (36.0, 136.0, 8.5, 9.5, 0.88),    # Japan, Korean Peninsula & Taiwan
-    (19.5, 81.5, 8.5, 9.5, 0.90),     # Indian Gangetic Plains, Bengal & Western Ghats
-    (-2.0, 22.0, 13.5, 18.5, 0.94),   # Congo Basin & East/Southern African Serengeti Savanna!
-    (9.5, -1.0, 4.5, 15.0, 0.84),     # West African Guinean Savanna
-    (50.5, 14.0, 8.5, 24.0, 0.90),    # European Temperate Meadows & Woodlands
-    (41.0, -90.0, 12.0, 16.0, 0.90),  # North American Great Plains / Prairies & Eastern Woodlands
-    (47.0, -122.0, 8.5, 5.0, 0.88),   # Pacific Northwest Lush Forests
+    (49.5, 115.0, 5.5, 13.0, 0.92),   # Hulunbuir & Xilingol Grasslands
+    (51.5, 78.0, 5.5, 34.0, 0.86),    # Eurasian Steppe
+    (25.5, 113.0, 9.5, 11.5, 0.94),   # Jiangnan & Lingnan Hills
+    (16.0, 102.5, 9.0, 9.5, 0.96),    # Indo-China
+    (-1.5, 114.0, 9.5, 24.0, 0.96),   # Malay-Indonesian Archipelago
+    (36.0, 136.0, 8.5, 9.5, 0.88),    # Japan & Korea
+    (19.5, 81.5, 8.5, 9.5, 0.90),     # Gangetic Plains & Deccan
+    (-2.0, 22.0, 13.5, 18.5, 0.94),   # Congo & Serengeti Savanna
+    (9.5, -1.0, 4.5, 15.0, 0.84),     # West African Savanna
+    (50.5, 14.0, 8.5, 24.0, 0.90),    # European Meadows
+    (41.0, -90.0, 12.0, 16.0, 0.90),  # North American Prairies & Woodlands
+    (47.0, -122.0, 8.5, 5.0, 0.88),   # Pacific Northwest
     (-8.0, -58.0, 14.0, 17.0, 0.98),  # Amazon & Cerrado
-    (-31.0, -58.0, 7.5, 8.5, 0.92),   # South American Pampas Grasslands
-    (-30.0, 150.0, 9.5, 5.5, 0.85),   # Eastern Australia Verdant Belt
-    (-14.5, 136.0, 4.2, 10.0, 0.82),  # Northern Australia Tropical Savanna
-    (-41.5, 173.0, 6.5, 6.5, 0.94),   # New Zealand Pastures & Forests
+    (-31.0, -58.0, 7.5, 8.5, 0.92),   # Pampas Grasslands
+    (-30.0, 150.0, 9.5, 5.5, 0.85),   # Eastern Australia
+    (-14.5, 136.0, 4.2, 10.0, 0.82),  # Northern Australia Savanna
+    (-41.5, 173.0, 6.5, 6.5, 0.94),   # New Zealand
 ]
 for lc, lnc, lr, lnr, w_amp in green_regions:
     green_field = np.maximum(green_field, soft_region(lc, lnc, lr, lnr) * w_amp)
 
-# Combine baseline coastal moisture + regional green grasslands/forests - arid deserts
-coastal_humidity = np.exp(-dist_inland / 24.0) * 0.18 * (1.0 - desert_field * 0.85) * smoothstep(66.0, 48.0, np.abs(lat_grid))
-biome_moisture = 0.45 + coastal_humidity + green_field * 0.48 * (1.0 - desert_field * 0.75) - desert_field * 0.52 + (mid_flow - 0.5) * 0.10
+coastal_humidity = np.exp(-dist_inland / 24.0) * 0.16 * (1.0 - desert_field * 0.85) * smoothstep(66.0, 48.0, np.abs(lat_grid))
+biome_moisture = 0.45 + coastal_humidity + green_field * 0.48 * (1.0 - desert_field * 0.75) - desert_field * 0.52 + (mid_flow - 0.5) * 0.12
 biome_moisture = np.clip(biome_moisture, 0.02, 0.98).astype(np.float32)
-biome_moisture = spherical_gaussian(biome_moisture, 1.8)
+biome_moisture = spherical_gaussian(biome_moisture, 1.5)
 
 night_base = np.maximum(0.0, night_raw[..., 0] * 0.74 + night_raw[..., 1] * 0.26)
 city_field = np.clip(smoothstep(0.055, 0.25, night_base) * smoothstep(0.2, 0.6, land_clean) * smoothstep(-60.0, -50.0, lat_grid), 0.0, 1.0)
@@ -372,14 +375,14 @@ assert max_err == 0, f"Lossless WebP roundtrip mismatch: max_err={max_err}"
 
 land_biome_vals = biome_moisture[land_bin & (lat_grid > -58.0)]
 print(
-    f"Saved lossless 4-channel 3D Relief + Global Biome + Liquid Ocean field: {OUT_TEX} "
+    f"Saved lossless 4-channel Song Shanshui Sumi-e field: {OUT_TEX} "
     f"({os.path.getsize(OUT_TEX) // 1024} KB, max_err={max_err}, "
     f"desert%={(land_biome_vals < 0.34).mean()*100:.1f}%, green%={(land_biome_vals > 0.58).mean()*100:.1f}%)"
 )
 
 
-# ── 2. SHORELINE-RESPECTING SPHERICAL STREAMFUNCTION OCEAN-CURRENT BEZIER ARCS ──
-print("[2/3] Tracing 860 sweeping coast-hugging ocean-current Bezier arcs...")
+# ── 2. MA YUAN SHUI-TU (马远《水图》) COAST-HUGGING WATER-VEIN BEZIER ARCS ──
+print("[2/3] Tracing 860 sweeping Ma-Yuan water-vein Bezier arcs...")
 
 psi_smooth = ndimage.gaussian_filter(
     (gyre_lat * 0.86 + gyre_turb * 0.26) * smoothstep(0.0, 16.0, dist_ocean),
@@ -502,17 +505,18 @@ for idx_o in o_order:
 
 ocean_arr = np.array(ocean_arcs_i16, dtype="<i2")
 N_OCEAN_ARCS = len(ocean_arr)
-print(f"Traced {N_OCEAN_ARCS} sweeping coast-hugging ocean-current Bezier sub-arcs")
+print(f"Traced {N_OCEAN_ARCS} sweeping Ma-Yuan water-vein Bezier sub-arcs")
 
 
-# ── 3. 4-FAMILY 3D-ELEVATION-MATCHED PARTICLES (COAST + PEAKS + GOLDEN CITIES + BIOME SNOW/GRASS/SAND SPIRITS) ──
-print("[3/3] Sampling 4,800 3D-terrain-matched coastal plumes, mountain motes, city sparks & biome snow/grass/sand particles...")
+# ── 3. NON-CROSSING CURVED RK4 SHANSHUI RIDGE STROKES + 4-FAMILY CLUSTERED PARTICLES ──
+print("[3/3] Tracing non-crossing curved Shanshui ridge strokes & 4,800 clustered Sumi-e particles...")
 
-topo_etf = ndimage.gaussian_filter(topo_raw * smoothstep(0.2, 0.8, land_clean), sigma=(3.6, 3.6), mode=("nearest", "wrap"))
-gy_img, gx_img = np.gradient(topo_etf)
+# Smooth structure tensor ETF on ridge_field so strokes follow true curved mountain spines smoothly!
+ridge_etf_src = spherical_gaussian(ridge_field * smoothstep(0.2, 0.8, land_clean), 3.2)
+gy_img, gx_img = np.gradient(ridge_etf_src)
 gx_e = gx_img / np.maximum(0.28, clat)
 gy_n = -gy_img
-tsig = (12.0, 12.0)
+tsig = (11.0, 11.0)
 Jxx = ndimage.gaussian_filter(gx_e * gx_e, sigma=tsig, mode=("nearest", "wrap"))
 Jxy = ndimage.gaussian_filter(gx_e * gy_n, sigma=tsig, mode=("nearest", "wrap"))
 Jyy = ndimage.gaussian_filter(gy_n * gy_n, sigma=tsig, mode=("nearest", "wrap"))
@@ -521,35 +525,108 @@ ridge_theta = 0.5 * np.arctan2(2.0 * Jxy, Jxx - Jyy) + 0.5 * math.pi
 flow_east = np.cos(ridge_theta).astype(np.float32)
 flow_north = np.sin(ridge_theta).astype(np.float32)
 
-cy_idx, cx_idx = np.where((coherence > 0.30) & (ridge_field > 0.38) & (dist_inland >= 4.0) & (np.abs(lat_grid) < 58.0))
-scores = (coherence[cy_idx, cx_idx] * ridge_field[cy_idx, cx_idx]) * rng.uniform(0.85, 1.15, size=len(cy_idx))
+# Local ridge crest prominence ensures strokes sit strictly on true mountain crests, NEVER flat plains!
+ridge_blur_wide = spherical_gaussian(ridge_field, 7.0)
+crest_prom = np.maximum(0.0, ridge_field - ridge_blur_wide * 0.86)
+
+cy_idx, cx_idx = np.where(
+    (coherence > 0.27)
+    & (ridge_field > 0.33)
+    & (crest_prom > 0.020)
+    & (dist_inland >= 3.5)
+    & (lat_grid < 62.0)
+    & (lat_grid > -56.0)
+)
+scores = (coherence[cy_idx, cx_idx] * (ridge_field[cy_idx, cx_idx] ** 1.3) * (0.4 + crest_prom[cy_idx, cx_idx] * 4.0)) * rng.uniform(0.88, 1.12, size=len(cy_idx))
 order = np.argsort(-scores)
+
+# Full-path occupancy grid prevents ANY crossing starbursts ("线条潦草没有章法" solved permanently!)
 occupied = np.zeros((H, W), dtype=np.uint8)
 streamlines = []
+RIDGE_STEP_PX = 4.2
+
+
+def sample_ridge_dir(px, py, prev_fe, prev_fn):
+    ix = int(round(px)) % W
+    iy = max(0, min(H - 1, int(round(py))))
+    fe, fn = float(flow_east[iy, ix]), float(flow_north[iy, ix])
+    # 180-degree eigenvector sign disambiguation so curved ridge streamlines never fold back!
+    if fe * prev_fe + fn * prev_fn < 0.0:
+        fe, fn = -fe, -fn
+    return fe, fn
+
+
 for idx_ord in order:
-    if len(streamlines) >= 240:
+    if len(streamlines) >= 220:
         break
     sy0, sx0 = float(cy_idx[idx_ord]), float(cx_idx[idx_ord])
     ix0, iy0 = int(round(sx0)) % W, int(round(sy0))
-    if occupied[max(0, iy0 - 3):min(H, iy0 + 4), max(0, ix0 - 3):min(W, ix0 + 4)].any():
+    if occupied[max(0, iy0 - 4):min(H, iy0 + 5), max(0, ix0 - 4):min(W, ix0 + 5)].any():
         continue
-    fe, fn = float(flow_east[iy0, ix0]), float(flow_north[iy0, ix0])
-    inv_c = 1.0 / max(0.32, math.cos(math.radians(90.0 - (sy0 / H) * 180.0)))
-    pts_ll = []
-    ok = True
-    for step_k in range(-3, 4):
-        px = sx0 + step_k * 2.4 * fe * inv_c
-        py = sy0 - step_k * 2.4 * fn
-        if py < 6 or py >= H - 6 or dist_inland[int(round(py)), int(round(px)) % W] < 2.5:
-            ok = False
-            break
-        pts_ll.append((90.0 - ((py + 0.5) / H) * 180.0, ((px + 0.5) / W) * 360.0 - 180.0))
-    if not ok:
+
+    fe0, fn0 = float(flow_east[iy0, ix0]), float(flow_north[iy0, ix0])
+
+    # Bidirectional curved RK2 integration (3 steps backward + center + 3 steps forward = 7 curved waypoints -> 13 stations)
+    def trace_half(sign_dir):
+        pts_half = []
+        cx_p, cy_p = sx0, sy0
+        pfe, pfn = fe0 * sign_dir, fn0 * sign_dir
+        for _ in range(3):
+            lat_rad = math.radians(90.0 - ((cy_p + 0.5) / H) * 180.0)
+            inv_c = 1.0 / max(0.32, math.cos(lat_rad))
+            mx = cx_p + 0.5 * RIDGE_STEP_PX * pfe * inv_c
+            my = cy_p - 0.5 * RIDGE_STEP_PX * pfn
+            miy, mix = int(round(my)), int(round(mx)) % W
+            if miy < 8 or miy >= H - 8 or dist_inland[miy, mix] < 3.0 or ridge_field[miy, mix] < 0.28:
+                return None
+            mfe, mfn = sample_ridge_dir(mx, my, pfe, pfn)
+            if mfe * pfe + mfn * pfn < 0.72:
+                return None
+            nx = cx_p + RIDGE_STEP_PX * mfe * inv_c
+            ny = cy_p - RIDGE_STEP_PX * mfn
+            niy, nix = int(round(ny)), int(round(nx)) % W
+            if niy < 8 or niy >= H - 8 or dist_inland[niy, nix] < 3.0 or ridge_field[niy, nix] < 0.26:
+                return None
+            if occupied[max(0, niy - 3):min(H, niy + 4), max(0, nix - 3):min(W, nix + 4)].any():
+                return None
+            cx_p, cy_p = nx, ny
+            pfe, pfn = mfe, mfn
+            pts_half.append((cx_p, cy_p))
+        return pts_half
+
+    back_pts = trace_half(-1.0)
+    fwd_pts = trace_half(1.0)
+    if back_pts is None or fwd_pts is None:
         continue
-    occupied[max(0, iy0 - 3):min(H, iy0 + 4), max(0, ix0 - 3):min(W, ix0 + 4)] = 1
-    streamlines.append((pts_ll, float(np.clip(ridge_field[iy0, ix0], 0.1, 1.0)), 0.85, 0.08))
+
+    full_xy = list(reversed(back_pts)) + [(sx0, sy0)] + fwd_pts
+    # Stamp full path corridor into occupancy grid so neighboring strokes run parallel or separated, NEVER crossing!
+    for qx, qy in full_xy:
+        qix, qiy = int(round(qx)) % W, int(round(qy))
+        occupied[max(0, qiy - 3):min(H, qiy + 4), max(0, qix - 3):min(W, qix + 4)] = 1
+
+    # Unwrap X across antimeridian cleanly
+    ux = [full_xy[0][0]]
+    for k in range(1, 7):
+        dx = full_xy[k][0] - full_xy[k - 1][0]
+        if dx > W * 0.5:
+            dx -= W
+        elif dx < -W * 0.5:
+            dx += W
+        ux.append(ux[-1] + dx)
+
+    pts_ll = [
+        (90.0 - ((full_xy[k][1] + 0.5) / H) * 180.0, ((ux[k] + 0.5) / W) * 360.0 - 180.0)
+        for k in range(7)
+    ]
+    elev_val = float(np.clip(ridge_field[iy0, ix0], 0.30, 0.99))
+    w_scale = float(rng.uniform(0.72, 1.18))
+    tone_val = float(np.clip(0.05 + (1.0 - elev_val) * 0.16, 0.05, 0.22))
+    streamlines.append((pts_ll, elev_val, w_scale, tone_val))
 
 N_STROKES = len(streamlines)
+print(f"Traced {N_STROKES} non-crossing curved RK2 Shanshui mountain-spine strokes")
+
 stroke_i16 = np.zeros((N_STROKES, 17), dtype="<i2")
 for i, (pts_ll, elev, w_scale, tone) in enumerate(streamlines):
     c_lng = pts_ll[3][1]
@@ -561,20 +638,20 @@ for i, (pts_ll, elev, w_scale, tone) in enumerate(streamlines):
     stroke_i16[i, 15] = int(np.clip(round(w_scale * 10000.0), 1000, 32767))
     stroke_i16[i, 16] = int(np.clip(round(tone * 30000.0), 0, 32767))
 
-# Match taller +0.088 3D vertex elevation:
+# Match +0.094 3D vertex elevation:
 shelf_map = smoothstep(0.0, 0.036, sdf_norm - (128.0 / 255.0))
-terrain_lift = (0.015 * shelf_map + 0.088 * np.power(np.maximum(0.0, ridge_field), 1.02)) / 1.18
+terrain_lift = (0.015 * shelf_map + 0.094 * np.power(np.maximum(0.0, ridge_field), 1.02)) / 1.18
 
 sdf_smooth = ndimage.gaussian_filter(signed_dist, sigma=(1.8, 1.8), mode=("nearest", "wrap"))
 cs_dy, cs_dx = np.gradient(sdf_smooth)
 
-cluster_gate = 0.06 + 0.94 * (smoothstep(0.36, 0.72, macro_flow * 0.62 + mid_flow * 0.38) ** 1.45)
+# Clustered `个/介` brush-dot grouping (`cluster_gate`) so dots gather poetically rather than uniform noise!
+cluster_gate = 0.04 + 0.96 * (smoothstep(0.38, 0.74, macro_flow * 0.58 + mid_flow * 0.42) ** 1.65)
 pole_safe_area = np.maximum(0.0, clat) * smoothstep(-85.0, -76.0, lat_grid)
 
-# Family 3 (Biome Spirit Motes): Snowfield/Alpine Snow Crystals + Grassland Malachite Dian-Tai + Desert Sand Motes!
 greenland_box = soft_region(72.0, -40.0, 11.5, 17.0)
 snow_zone = np.clip(
-    smoothstep(63.0, 73.0, lat_grid)
+    smoothstep(63.5, 73.0, lat_grid)
     + smoothstep(-58.0, -68.0, lat_grid)
     + greenland_box
     + smoothstep(0.76, 0.92, ridge_field) * smoothstep(22.0, 48.0, np.abs(lat_grid)),
@@ -582,15 +659,15 @@ snow_zone = np.clip(
     1.0,
 )
 
-no_snow_ink = np.clip(1.0 - snow_zone * 0.94, 0.04, 1.0)
+no_snow_ink = np.clip(1.0 - snow_zone * 0.95, 0.03, 1.0)
 w_coast = (
-    ((dist_inland >= 0.1) & (dist_inland <= 2.2)).astype(np.float32) * 1.25
-    + ((dist_ocean >= 0.1) & (dist_ocean <= 3.0) & (cluster_gate > 0.45)).astype(np.float32) * 0.65
-) * cluster_gate * pole_safe_area * np.clip(1.0 - snow_zone * 0.75, 0.15, 1.0)
+    ((dist_inland >= 0.1) & (dist_inland <= 2.2)).astype(np.float32) * 1.30
+    + ((dist_ocean >= 0.1) & (dist_ocean <= 3.2) & (cluster_gate > 0.46)).astype(np.float32) * 0.70
+) * cluster_gate * pole_safe_area * np.clip(1.0 - snow_zone * 0.78, 0.14, 1.0)
 
 w_peaks = (
-    (smoothstep(0.35, 0.88, ridge_field) ** 1.45)
-    * (0.30 + 0.70 * cluster_gate)
+    (smoothstep(0.38, 0.90, ridge_field) ** 1.55)
+    * (0.24 + 0.76 * cluster_gate)
     * land_bin
     * pole_safe_area
     * no_snow_ink
@@ -617,13 +694,12 @@ w_cities = (
     * smoothstep(-60.0, -50.0, lat_grid)
 )
 
-
 grass_zone = smoothstep(0.62, 0.88, biome_moisture) * (1.0 - snow_zone) * (1.0 - smoothstep(0.15, 0.45, city_field))
 desert_zone = smoothstep(0.34, 0.10, biome_moisture) * (1.0 - snow_zone)
 
-w_biomes = (snow_zone * 0.95 + grass_zone * 1.10 + desert_zone * 0.85) * land_bin * pole_safe_area * (0.35 + 0.65 * cluster_gate)
+w_biomes = (snow_zone * 0.95 + grass_zone * 1.10 + desert_zone * 0.85) * land_bin * pole_safe_area * (0.32 + 0.68 * cluster_gate)
 
-N_COAST, N_PEAKS, N_CITIES, N_BIOMES = 1550, 1250, 1200, 800
+N_COAST, N_PEAKS, N_CITIES, N_BIOMES = 1550, 1300, 1150, 800
 N_PARTICLES = N_COAST + N_PEAKS + N_CITIES + N_BIOMES
 
 
@@ -652,7 +728,7 @@ for i, (idx, kind) in enumerate(all_picks):
     base_lift = float(terrain_lift[py, px])
     r_val = float(ridge_field[py, px])
 
-    jitter = 0.28 if is_off else 0.15
+    jitter = 0.26 if is_off else 0.14
     lat_deg = 90.0 - ((py + 0.5) / H) * 180.0 + float(rng.uniform(-jitter, jitter))
     lng_deg = ((px + 0.5) / W) * 360.0 - 180.0 + float(rng.uniform(-jitter, jitter))
 
@@ -661,32 +737,28 @@ for i, (idx, kind) in enumerate(all_picks):
     else:
         gx_c, gy_c = float(cs_dx[py, px]), -float(cs_dy[py, px])
         ang = math.atan2(-gy_c, gx_c)
-    ang = ((ang + float(rng.uniform(-0.22, 0.22)) + math.pi) % (2.0 * math.pi)) - math.pi
+    ang = ((ang + float(rng.uniform(-0.20, 0.20)) + math.pi) % (2.0 * math.pi)) - math.pi
 
     if kind == 0:
         hover = float(rng.uniform(0.004, 0.024)) if is_off else float(rng.uniform(0.002, 0.007))
-        mother = rng.random() < 0.15
-        sz_norm = float(rng.uniform(0.65, 0.98) if mother else rng.uniform(0.16, 0.46))
-        tn_norm = float(rng.uniform(0.03, 0.09) if mother else rng.uniform(0.05, 0.18))
+        mother = rng.random() < 0.16
+        sz_norm = float(rng.uniform(0.66, 0.98) if mother else rng.uniform(0.16, 0.46))
+        tn_norm = float(rng.uniform(0.03, 0.08) if mother else rng.uniform(0.04, 0.16))
     elif kind == 1:
-        is_mist_vapor = rng.random() < 0.26
+        is_mist_vapor = rng.random() < 0.28
         if is_mist_vapor:
-            hover = float(rng.uniform(0.014, 0.038))
-            sz_norm = float(rng.uniform(0.76, 1.00))
+            hover = float(rng.uniform(0.015, 0.040))
+            sz_norm = float(rng.uniform(0.78, 1.00))
             tn_norm = float(rng.uniform(0.36, 0.54))
         else:
             hover = float(rng.uniform(0.004, 0.018))
             sz_norm = float(rng.uniform(0.20, 0.64))
-            tn_norm = float(np.clip(0.04 + (1.0 - r_val) * 0.14, 0.04, 0.19))
+            tn_norm = float(np.clip(0.03 + (1.0 - r_val) * 0.13, 0.03, 0.17))
     elif kind == 2:
         hover = float(rng.uniform(0.005, 0.034))
         sz_norm = float(rng.uniform(0.28, 0.86))
         tn_norm = float(rng.uniform(0.76, 0.99))
     else:
-        # kind == 3: Encode biome sub-family into tn_norm:
-        #   - Snow crystal (`tn_norm in 0.72..0.98`): frost-white drifting snow crystal
-        #   - Grassland emerald Dian-Tai (`tn_norm in 0.36..0.64`): Song malachite/spring-grass moss dot
-        #   - Desert ash-sand mote (`tn_norm in 0.04..0.28`): weathered Gobi grey-ochre sand dust
         s_val = float(snow_zone[py, px])
         g_val = float(grass_zone[py, px])
         d_val = float(desert_zone[py, px])
@@ -696,14 +768,14 @@ for i, (idx, kind) in enumerate(all_picks):
             tn_norm = float(rng.uniform(0.74, 0.98))
         elif g_val >= d_val:
             hover = float(rng.uniform(0.003, 0.018))
-            sz_norm = float(rng.uniform(0.26, 0.74))
+            sz_norm = float(rng.uniform(0.24, 0.70))
             tn_norm = float(rng.uniform(0.38, 0.64))
         else:
             hover = float(rng.uniform(0.006, 0.028))
-            sz_norm = float(rng.uniform(0.22, 0.68))
+            sz_norm = float(rng.uniform(0.20, 0.64))
             tn_norm = float(rng.uniform(0.05, 0.28))
 
-    tot_lift = min(0.130, base_lift + hover)
+    tot_lift = min(0.132, base_lift + hover)
     sz_u6 = int(np.clip(round(sz_norm * 63.0), 1, 63))
     tn_u7 = int(np.clip(round(tn_norm * 127.0), 1, 127))
     packed = ((kind & 0x3) << 13) | (sz_u6 << 7) | tn_u7
@@ -731,4 +803,4 @@ export const SUMI_OCEAN_ARC_B64 = "{ocean_b64}";
 """
 with open(OUT_TS, "w", encoding="utf-8") as f:
     f.write(ts_code)
-print(f"Saved 4-Family Particle & Ocean Streamline Table: {OUT_TS} ({os.path.getsize(OUT_TS) // 1024} KB)")
+print(f"Saved Song Shanshui Ridge Strokes, Ma-Yuan Water Arcs & 4-Family Particle Table: {OUT_TS} ({os.path.getsize(OUT_TS) // 1024} KB)")

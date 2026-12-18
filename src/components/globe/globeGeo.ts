@@ -446,11 +446,11 @@ export function buildInkLandParticles(
   const sizes = new Float32Array(targetCount);
   const phases = new Float32Array(targetCount);
 
-  const deepPine = [0.215, 0.204, 0.184];
-  const warmUmber = [0.335, 0.318, 0.292];
-  const midTea = [0.485, 0.464, 0.432];
-  const paleTea = [0.655, 0.634, 0.600];
-  const ivoryPinpoint = [0.98, 0.956, 0.908];
+  const deepPine = [0.088, 0.085, 0.080];
+  const warmUmber = [0.155, 0.149, 0.140];
+  const midTea = [0.235, 0.228, 0.215];
+  const paleTea = [0.335, 0.325, 0.308];
+  const ivoryPinpoint = [0.285, 0.278, 0.265];
 
   const cellLngStep = 360 / ATLAS_WIDTH;
   const cellLatStep = 180 / ATLAS_HEIGHT;
@@ -1240,22 +1240,26 @@ export function buildOceanCurrentParticles(
       p2s[idx * 3 + 2] = v2.z;
 
       const roll = rng();
-      if (roll < 0.52) {
-        colors[idx * 3] = 0.975;
-        colors[idx * 3 + 1] = 0.985;
-        colors[idx * 3 + 2] = 0.975;
-      } else if (roll < 0.78) {
-        colors[idx * 3] = 0.94;
-        colors[idx * 3 + 1] = 0.79;
-        colors[idx * 3 + 2] = 0.42;
-      } else {
+      if (roll < 0.46) {
+        // Song Huaqing-Sumi translucent water-ripple ink droplets (visible on #F5F3EF Xuan paper!)
         const shade = rng() * 0.08;
-        colors[idx * 3] = 0.22 + shade;
-        colors[idx * 3 + 1] = 0.38 + shade;
-        colors[idx * 3 + 2] = 0.45 + shade;
+        colors[idx * 3] = 0.25 + shade;
+        colors[idx * 3 + 1] = 0.35 + shade;
+        colors[idx * 3 + 2] = 0.41 + shade;
+      } else if (roll < 0.76) {
+        // Crisp dilute pine-soot water-eddy ticks (清墨水纹点)
+        const shade = rng() * 0.09;
+        colors[idx * 3] = 0.20 + shade;
+        colors[idx * 3 + 1] = 0.22 + shade;
+        colors[idx * 3 + 2] = 0.25 + shade;
+      } else {
+        // Subtle burnished mud-gold water shimmer (泥金浮光)
+        colors[idx * 3] = 0.80;
+        colors[idx * 3 + 1] = 0.63;
+        colors[idx * 3 + 2] = 0.29;
       }
 
-      sizes[idx] = 2.8 + rng() * 2.5;
+      sizes[idx] = 2.1 + rng() * 2.1;
       phases[idx] = (s / perArc + rng() * 0.28) % 1.0;
       speeds[idx] = (0.075 + spNorm * 0.135) * (0.85 + rng() * 0.30);
     }
