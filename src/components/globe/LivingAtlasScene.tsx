@@ -151,6 +151,7 @@ const GLSL_NOISE_3D = /* glsl */ `
   }
 `;
 
+// Authentic Mulberry Xuan-Paper Fibre & Bousseau Pigment-Pooling Helpers (after Chu & Tai MoXi / Bousseau et al.)
 const GLSL_SCREEN_PAPER_2D = /* glsl */ `
   float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -180,18 +181,100 @@ const GLSL_SCREEN_PAPER_2D = /* glsl */ `
     return v / 0.875;
   }
 
-  float xuanScreenFiber(vec2 scrPx) {
-    float ang = fbm2(scrPx * 0.008) * 6.2831853;
+  vec2 xuanFibreCoords(vec2 scrPx) {
+    float ang = fbm2(scrPx * 0.011) * 9.424778;
     float ca = cos(ang);
     float sa = sin(ang);
-    vec2 q = vec2(scrPx.x * ca + scrPx.y * sa, -scrPx.x * sa + scrPx.y * ca);
-    float longMulberry = noise2(vec2(q.x * 0.024, q.y * 0.13));
-    float softCloud = fbm2(scrPx * 0.036);
-    return longMulberry * 0.58 + softCloud * 0.42;
+    return vec2(scrPx.x * ca + scrPx.y * sa, -scrPx.x * sa + scrPx.y * ca);
+  }
+
+  float xuanScreenFiber(vec2 scrPx) {
+    vec2 q = xuanFibreCoords(scrPx);
+    float longMulberry = noise2(vec2(q.x * 0.026, q.y * 0.18));
+    float fineRidge = pow(max(0.0, 1.0 - abs(2.0 * noise2(vec2(q.x * 0.042, q.y * 1.15)) - 1.0)), 10.0);
+    float softCloud = fbm2(scrPx * 0.032);
+    return clamp(longMulberry * 0.48 + softCloud * 0.36 + fineRidge * 0.24, 0.0, 1.0);
+  }
+
+  // Bousseau et al. watercolor capillary edge-darkening & paper granulation: C' = C - (C - C^2)*(d - 1)
+  vec3 bousseauEdgeDarken(vec3 col, float lumFar, vec2 scrPx, float kEdge, float granStrength) {
+    float lc = dot(col, vec3(0.299, 0.587, 0.114));
+    float dens = 1.0 + kEdge * max(0.0, lumFar - lc);
+    float turb = fbm2(scrPx * 0.012) - 0.5;
+    float grain = fbm2(scrPx * 0.24) - 0.5;
+    dens *= 1.0 + 0.20 * turb + granStrength * grain * (1.0 - lc);
+    dens = clamp(dens, 0.72, 3.2);
+    return clamp(col - (col - col * col) * (dens - 1.0), vec3(0.02), vec3(0.995));
+  }
+
+  // Mulberry bark fibres in Xuan sheet: light lifted ridges + ink pigment settling beside fibres
+  vec3 applyXuanPaperFibres(vec3 col, vec2 scrPx, float lightAmt, float settleAmt) {
+    vec2 q = xuanFibreCoords(scrPx);
+    float fibLight = pow(max(0.0, 1.0 - abs(2.0 * noise2(vec2(q.x * 0.048, q.y * 1.45)) - 1.0)), 14.0);
+    float fibSettle = pow(max(0.0, 1.0 - abs(2.0 * noise2(vec2(q.x * 0.038 + 7.1, q.y * 1.28)) - 1.0)), 12.0);
+    float lc = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 outCol = mix(col, min(vec3(0.985), col * 1.04 + vec3(0.015)), fibLight * lightAmt);
+    outCol *= 1.0 - fibSettle * settleAmt * (1.0 - lc);
+    return outCol;
   }
 `;
 
-// Shared 3D Click Shockwave & Cursor Wake Helper for Particle Shaders
+// Exact O(1) Inverse Spherical Fibonacci Lattice (after Keinert et al. & shuding/cobe, zero polar distortion!)
+const GLSL_SPHERICAL_FIBONACCI = /* glsl */ `
+  float nearestFibonacciStipple(vec3 n, out float outSeed) {
+    const float DOTS = 24000.0;
+    const float BY_DOTS = 1.0 / 24000.0;
+    const float SQRT5 = 2.23606798;
+    const float PI_C = 3.14159265;
+    const float TAU_C = 6.28318531;
+    const float PHI_C = 1.61803399;
+
+    float lon = atan(n.x, n.z);
+    float sin2 = max(0.00008, 1.0 - n.y * n.y);
+    float k = max(2.0, floor(log2(SQRT5 * DOTS * PI_C * sin2) * 0.72021));
+
+    vec2 f = floor(pow(PHI_C, k) / SQRT5 * vec2(1.0, PHI_C) + 0.5);
+    vec2 br1 = fract((f + 1.0) * (PHI_C - 1.0)) * TAU_C - 3.88322208;
+    vec2 br2 = -2.0 * f;
+    vec2 sp = vec2(lon, n.y - 1.0);
+    float det = br1.x * br2.y - br2.x * br1.y;
+    vec2 c = floor(
+      vec2(
+        br2.y * sp.x - br1.y * (sp.y * DOTS + 1.0),
+        -br2.x * sp.x + br1.x * (sp.y * DOTS + 1.0)
+      ) / det
+    );
+
+    float mindist = 9.0;
+    float bestIdx = 0.0;
+    for (int i = 0; i < 4; i++) {
+      vec2 o = vec2(
+        (i == 1 || i == 3) ? 1.0 : 0.0,
+        (i >= 2) ? 1.0 : 0.0
+      );
+      float idx = dot(f, c + o);
+      if (idx >= 0.0 && idx <= DOTS) {
+        float sinA = 1.0 - 2.0 * idx * BY_DOTS;
+        if (abs(sinA) <= 1.0) {
+          float idxHi = floor(idx / 128.0);
+          float idxLo = idx - idxHi * 128.0;
+          float b = fract(idxHi * 0.10835056 + idxLo * 0.61803399) * TAU_C;
+          float cosA = sqrt(max(0.0, 1.0 - sinA * sinA));
+          vec3 dotPt = vec3(cosA * sin(b), sinA, cosA * cos(b));
+          float d = distance(n, dotPt);
+          if (d < mindist) {
+            mindist = d;
+            bestIdx = idx;
+          }
+        }
+      }
+    }
+    outSeed = fract(bestIdx * 0.61803399);
+    return mindist;
+  }
+`;
+
+// Shared 3D Click Wet-Ink Wave & Cursor Wake Helper for Particle Shaders
 const GLSL_CLICK_PARTICLE_WAVE = /* glsl */ `
   uniform vec3 uClickC0;
   uniform vec3 uClickC1;
@@ -207,12 +290,12 @@ const GLSL_CLICK_PARTICLE_WAVE = /* glsl */ `
         vec3 cPos = k == 0 ? uClickC0 : (k == 1 ? uClickC1 : uClickC2);
         vec3 diff = unitDir - cPos;
         float dist = length(diff);
-        float waveR = 0.018 + 0.52 * (1.0 - exp(-age * 2.25));
+        float waveR = 0.018 + 0.50 * (1.0 - exp(-age * 2.15));
         float life = pow(max(0.0, 1.0 - age / 1.95), 1.30);
         float band = exp(-pow((dist - waveR) / 0.068, 2.0)) * life;
         if (band > 0.005 && dist > 0.0001) {
           vec3 tangPush = normalize(diff - unitDir * dot(diff, unitDir));
-          outPush += (unitDir * 0.056 + tangPush * 0.042) * band;
+          outPush += (unitDir * 0.054 + tangPush * 0.044) * band;
           totalBoost += band;
         }
       }
@@ -242,7 +325,7 @@ const EARTH_SURFACE_VERTEX = /* glsl */ `
     float ndv = clamp(viewN0.z, 0.0, 1.0);
 
     float cosLatV = max(0.22, sqrt(max(0.0, 1.0 - vLocalPos.y * vLocalPos.y)));
-    float dv = 0.0044;
+    float dv = 0.0042;
     float du = min(0.020, dv / cosLatV);
     vec4 fc  = texture2D(uWatercolorTex, wrapUvV(uv));
     vec4 fe  = texture2D(uWatercolorTex, wrapUvV(uv + vec2(du, 0.0)));
@@ -253,14 +336,16 @@ const EARTH_SURFACE_VERTEX = /* glsl */ `
     vec4 fnw = texture2D(uWatercolorTex, wrapUvV(uv + vec2(-du, dv)));
     vec4 fse = texture2D(uWatercolorTex, wrapUvV(uv + vec2(du, -dv)));
     vec4 fsw = texture2D(uWatercolorTex, wrapUvV(uv + vec2(-du, -dv)));
-    vec4 fAvg = fc * 0.28 + (fe + fw + fn + fs) * 0.11 + (fne + fnw + fse + fsw) * 0.07;
+    vec4 fAvg = fc * 0.30 + (fe + fw + fn + fs) * 0.11 + (fne + fnw + fse + fsw) * 0.065;
 
     float sdfAvg = fAvg.r - (128.0 / 255.0);
     float ridgeAvg = fAvg.g;
     float shelf = smoothstep(0.0, 0.036, sdfAvg);
-    float limbSmooth = 0.74 + 0.26 * smoothstep(0.02, 0.26, ndv);
+    // Smooth south-polar ice-dome horizon while keeping temperate/alpine 3D mountain peaks tall and sculptural (+0.096)!
+    float polarHorizonTaper = 1.0 - 0.68 * smoothstep(-0.84, -0.96, vLocalPos.y);
+    float limbSmooth = (0.35 + 0.65 * smoothstep(0.03, 0.26, ndv)) * polarHorizonTaper + 0.42 * polarHorizonTaper * (1.0 - smoothstep(0.03, 0.26, ndv));
 
-    float disp = (shelf * 0.015 + pow(max(0.0, ridgeAvg), 1.02) * 0.088) * limbSmooth * uWatercolorReady;
+    float disp = (shelf * 0.014 + pow(max(0.0, ridgeAvg), 1.04) * 0.096) * limbSmooth * uWatercolorReady;
     vDisp = disp;
     vec3 displaced = position + normal * disp;
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
@@ -301,6 +386,7 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
 
   ${GLSL_NOISE_3D}
   ${GLSL_SCREEN_PAPER_2D}
+  ${GLSL_SPHERICAL_FIBONACCI}
 
   vec2 wrapEquirect(vec2 uv) {
     return vec2(fract(uv.x), clamp(uv.y, 0.001, 0.999));
@@ -308,94 +394,110 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
 
   void main() {
     vec3 smoothN = normalize(vViewNormal);
-    vec3 keyLight = normalize(vec3(-0.60, 0.50, 0.62));
+    vec3 keyLight = normalize(vec3(-0.62, 0.52, 0.59));
     float ndotv = clamp(smoothN.z, 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 2.1);
 
     vec2 scrPx = gl_FragCoord.xy / max(1.0, uPixelRatio);
     float scrFiber = xuanScreenFiber(scrPx);
 
-    float drift = uMotion > 0.5 ? sin(uTime * 0.14) * 0.035 : 0.0;
+    float drift = uMotion > 0.5 ? sin(uTime * 0.12) * 0.030 : 0.0;
     float washFbm = fbm3(vLocalPos * 4.8 + vec3(drift));
-    float dryBrushFbm = fbm3(vLocalPos * 18.0 * vec3(1.36, 0.86, 1.22) + vec3(-0.7, 1.3, 0.4));
+    float fineFbm = fbm3(vLocalPos * 12.5 + vec3(1.7, -0.9, 2.3));
+    float dryBrushFbm = fbm3(vLocalPos * 21.0 * vec3(1.38, 0.86, 1.24) + vec3(-0.7, 1.3, 0.4));
 
+    // Subtle hand-painted brush wobble (23ag1 handWobble) so wash edges never look computer-traced!
     vec2 wob = vec2(
-      fbm2(scrPx * 0.018) - 0.5,
-      fbm2(scrPx * 0.018 + vec2(5.1, -3.7)) - 0.5
-    ) * vec2(0.0012, 0.0009);
+      fbm2(scrPx * 0.020) - 0.5,
+      fbm2(scrPx * 0.020 + vec2(5.1, -3.7)) - 0.5
+    ) * vec2(0.0015, 0.0011);
 
     vec3 globePos = normalize(vec3(-vLocalPos.z, vLocalPos.y, vLocalPos.x));
 
-    // ── LIVE 4-NODE CURSOR TRAIL & 3-SLOT CLICK SHOCKWAVE FIELD ──
+    // ── LIVE 4-NODE CALLIGRAPHIC BRUSH-WAKE & 3-SLOT WET-INK BLOOM (挥毫掠水 · 滴墨破墨) ──
     float dCur0 = distance(globePos, uCursorLocal);
     float dTr0 = distance(globePos, uTrailP0);
     float dTr1 = distance(globePos, uTrailP1);
     float dTr2 = distance(globePos, uTrailP2);
     float dTr3 = distance(globePos, uTrailP3);
 
-    float cursorHead = uCursorStrength * exp(-dCur0 * 8.5);
+    float cursorHead = uCursorStrength * exp(-dCur0 * 8.2);
+    float minTrailD = min(min(dCur0, dTr0), min(dTr1, min(dTr2, dTr3)));
     float cursorTrail = uCursorStrength * (
-      exp(-dTr0 * 9.0) * 0.85 +
-      exp(-dTr1 * 10.0) * 0.64 +
-      exp(-dTr2 * 11.0) * 0.44 +
-      exp(-dTr3 * 12.0) * 0.26
+      exp(-dTr0 * 8.8) * 0.86 +
+      exp(-dTr1 * 9.8) * 0.66 +
+      exp(-dTr2 * 10.8) * 0.46 +
+      exp(-dTr3 * 11.8) * 0.28
     );
-    float pondOsc = 0.0;
+
     if (cursorHead + cursorTrail > 0.005) {
-      pondOsc = (
-        sin(dCur0 * 64.0 - uTime * 7.8) * cursorHead +
-        sin(min(min(dTr0, dTr1), min(dTr2, dTr3)) * 82.0 - uTime * 9.2) * cursorTrail * 0.65
-      );
-      wob += vec2(pondOsc, -pondOsc) * 0.0015;
+      float wakeWob = sin(minTrailD * 76.0 - uTime * 7.2) * (cursorHead * 0.7 + cursorTrail * 0.45);
+      wob += vec2(wakeWob, -wakeWob) * 0.0013;
     }
 
-    // Evaluate up to 3 concurrent expanding 3D click shockwaves!
-    float clickWaveHeight = 0.0;
-    float clickFoamRing = 0.0;
-    float clickTroughRing = 0.0;
-    float clickGoldPulse = 0.0;
+    // Evaluate up to 3 concurrent razor-crisp calligraphic Sumi wet-ink ripples & blooms ('滴墨生莲 · 游丝水晕')!
+    float clickInkWash = 0.0;
+    float clickCapillaryRim = 0.0;
+    float clickWaterHalo = 0.0;
     float clickSealCore = 0.0;
+    float clickGoldPulse = 0.0;
     for (int k = 0; k < 3; k++) {
       float age = k == 0 ? uClickAges.x : (k == 1 ? uClickAges.y : uClickAges.z);
       if (age >= 0.0 && age < 1.95) {
         vec3 cPos = k == 0 ? uClickC0 : (k == 1 ? uClickC1 : uClickC2);
         float dClick = distance(globePos, cPos);
-        float waveR = 0.018 + 0.52 * (1.0 - exp(-age * 2.25));
+        float baseWaveR = 0.014 + 0.40 * (1.0 - exp(-age * 2.25));
         float life = pow(max(0.0, 1.0 - age / 1.95), 1.30);
 
-        // Leading 3D shockwave ring + 2 harmonic trailing ripples!
-        float deltaR = dClick - waveR;
-        float envBand = exp(-pow(deltaR / 0.040, 2.0)) * life;
-        float trailEnv = exp(-pow((deltaR + 0.055) / 0.068, 2.0)) * step(deltaR, 0.025) * life * 0.68;
-        float osc = cos(deltaR * 96.0);
+        // High-frequency fibrous brush-edge warp + calligraphic dry-brush breaks (never blurry smoke rings!)
+        float featherWarp = (washFbm - 0.5) * 0.026 + (dryBrushFbm - 0.5) * 0.018 + (scrFiber - 0.5) * 0.010;
+        float effR = dClick + featherWarp * smoothstep(0.008, 0.10, dClick);
+        float dryArcBreak = 0.35 + 0.65 * smoothstep(0.28, 0.72, dryBrushFbm * 0.65 + fineFbm * 0.35);
 
-        clickWaveHeight += (osc * envBand + cos(deltaR * 124.0) * trailEnv) * 0.16;
-        clickFoamRing += pow(max(0.0, osc), 6.0) * (envBand + trailEnv * 0.85);
-        clickTroughRing += pow(max(0.0, -osc), 5.0) * (envBand + trailEnv * 0.75);
-        clickGoldPulse += envBand * (0.65 + 0.35 * max(0.0, osc));
-        clickSealCore += exp(-pow(dClick / 0.034, 2.0)) * pow(max(0.0, 1.0 - age / 1.15), 1.6);
+        // Inner wet-ink blossom pool (tight & organic around epicenter)
+        float bloomR = min(0.11, baseWaveR * 0.48);
+        float inBloom = (1.0 - smoothstep(bloomR - 0.014, bloomR + 0.004, effR)) * pow(max(0.0, 1.0 - age / 1.55), 1.4);
+        float bloomEdge = exp(-pow((effR - bloomR) / 0.0045, 2.0)) * pow(max(0.0, 1.0 - age / 1.55), 1.3);
+
+        // 3 razor-thin calligraphic '游丝水纹' concentric capillary rings!
+        float ring1 = exp(-pow((effR - baseWaveR) / 0.0048, 2.0)) * dryArcBreak * life;
+        float ring2 = exp(-pow((effR - baseWaveR * 0.72) / 0.0042, 2.0)) * dryArcBreak * life * 0.72;
+        float ring3 = exp(-pow((effR - baseWaveR * 0.46) / 0.0038, 2.0)) * life * 0.48;
+        float outerHalo = exp(-pow((effR - (baseWaveR + 0.014)) / 0.014, 2.0)) * life;
+
+        clickInkWash += inBloom * 0.46;
+        clickCapillaryRim += (ring1 + ring2 + ring3 + bloomEdge * 0.85);
+        clickWaterHalo += outerHalo;
+        clickGoldPulse += (ring1 + ring2 * 0.6);
+        clickSealCore += exp(-pow((dClick + featherWarp * 0.22) / 0.020, 2.0)) * pow(max(0.0, 1.0 - age / 1.30), 1.45);
       }
     }
 
     vec2 suv = wrapEquirect(vUv + wob);
+    float cosLat = max(0.20, sqrt(max(0.0, 1.0 - vLocalPos.y * vLocalPos.y)));
+    float stepV = 0.0020;
+    float stepU = min(0.010, stepV / cosLat);
+
     vec4 f0 = texture2D(uWatercolorTex, suv);
-    vec4 fE = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0018, 0.0)));
-    vec4 fW = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0018, 0.0)));
-    vec4 fN = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, 0.0018)));
-    vec4 fS = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, 0.0018)));
-    vec4 fFar = (fE + fW + fN + fS) * 0.25;
+    vec4 fE = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(stepU, 0.0)));
+    vec4 fW = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(stepU, 0.0)));
+    vec4 fN = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, stepV)));
+    vec4 fS = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, stepV)));
+    vec4 fFarE = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(stepU * 2.6, 0.0)));
+    vec4 fFarW = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(stepU * 2.6, 0.0)));
+    vec4 fFarN = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, stepV * 2.6)));
+    vec4 fFarS = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, stepV * 2.6)));
+    vec4 fNear = (fE + fW + fN + fS) * 0.25;
+    vec4 fFar = (fFarE + fFarW + fFarN + fFarS) * 0.25;
 
     float sdf = f0.r - (128.0 / 255.0);
     float ridge = f0.g;
     float dualB = f0.b;
-    float dualBFar = fFar.b;
-    float sdfFar = fFar.r - (128.0 / 255.0);
-    // Decode lossless Channel A global biome moisture field [0..1] (0 = desert ash-grey, 1 = lush grassland green)!
     float biome = mix(0.46, clamp((f0.a - (128.0 / 255.0)) / (127.0 / 255.0), 0.0, 1.0), uWatercolorReady);
 
-    float fw = clamp(fwidth(sdf), 0.0020, 0.022);
-    float organicEdge = (washFbm - 0.5) * 0.013 + (scrFiber - 0.5) * 0.004;
-    float hiLandMask = smoothstep(-fw * 1.25, fw * 1.35, sdf + organicEdge);
+    float fw = clamp(fwidth(sdf), 0.0018, 0.022);
+    float organicEdge = (washFbm - 0.5) * 0.014 + (scrFiber - 0.5) * 0.005;
+    float hiLandMask = smoothstep(-fw * 1.15, fw * 1.25, sdf + organicEdge);
 
     float baseLand = texture2D(uBaseLandTex, wrapEquirect(vUv)).r;
     float fbLandMask = smoothstep(0.26, 0.66, baseLand + (washFbm - 0.5) * 0.20 + (dryBrushFbm - 0.5) * 0.08);
@@ -406,241 +508,335 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float effWet = mix(washFbm, dualB, uWatercolorReady);
     float offDist = max(0.0, -sdf);
 
-    // ── 1. ANISOTROPIC WIND-SWELL LIQUID WATER WAVES, SAND DUNES & 3D MOUNTAIN NORMALS ──
-    float waveT = uMotion > 0.5 ? uTime * 0.14 : 0.42;
-    vec3 swellCoordA = vec3(vLocalPos.x * 10.5 + vLocalPos.z * 3.5, vLocalPos.y * 26.0, vLocalPos.z * 10.5 - vLocalPos.x * 3.5);
-    vec3 swellCoordB = vec3(vLocalPos.x * 16.0 - vLocalPos.z * 5.0, vLocalPos.y * 38.0, vLocalPos.z * 16.0 + vLocalPos.x * 5.0);
-    float seaSwell = fbm3(vLocalPos * 7.2 + vec3(waveT * 0.45, -waveT * 0.28, waveT * 0.35));
-    float capA = fbm3(swellCoordA + vec3(waveT * 1.10, -waveT * 0.70, waveT * 0.85));
-    float capB = fbm3(swellCoordB + vec3(-waveT * 1.35, waveT * 0.95, -waveT * 0.80));
-    float facetWave = 1.0 - abs((capA + capB - 1.0) * 1.95);
+    // Compute exact O(1) Spherical Fibonacci Lattice micro-stipple distance ('shuding/cobe' precision craft!)
+    float fibSeed = 0.0;
+    float fibDist = nearestFibonacciStipple(globePos, fibSeed);
 
-    float shoalPhase = offDist * 144.0 + (uMotion > 0.5 ? uTime * 1.45 : 0.0) + (seaSwell - 0.5) * 3.0;
-    float shoalCrest = pow(max(0.0, 1.0 - abs(sin(shoalPhase))), 2.4) * exp(-offDist * 8.2);
-
-    // Subtle wind-carved 3D sand-dune ripples inside arid deserts!
-    float desertMask = smoothstep(0.42, 0.13, biome);
-    float duneField = sin(vLocalPos.y * 145.0 + washFbm * 8.5 + vLocalPos.x * 32.0) * 0.024 * desertMask;
-
-    float waterWaveH =
-      dualB * 0.12 +
-      seaSwell * 0.07 +
-      facetWave * 0.048 +
-      shoalCrest * 0.095 +
-      pondOsc * 0.11 +
-      clickWaveHeight;
-
-    float landHeightH = 0.20 + effRidge * 0.98 + duneField + clickWaveHeight * 0.35;
-    float heightField = mix(waterWaveH, landHeightH, landMask);
-
-    vec3 dpdx = dFdx(vViewPos);
-    vec3 dpdy = dFdy(vViewPos);
-    float dhdx = dFdx(heightField);
-    float dhdy = dFdy(heightField);
-    vec3 r1 = cross(dpdy, smoothN);
-    vec3 r2 = cross(smoothN, dpdx);
-    float det = dot(dpdx, r1);
-    float bumpAmp = mix(0.032, 0.144, landMask);
-    vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2);
-    vec3 terrainN = normalize(abs(det) * smoothN - bumpAmp * surfGrad);
-
+    // ── 1. 计白当黑 · 马远《水图》水墨宣纸海洋 (XUAN-PAPER NEGATIVE-SPACE SEA + CALLIGRAPHIC WAVE LINES) ──
+    vec3 xuanBaseBright = vec3(0.961, 0.953, 0.937); // #F5F3EF exact warm Xuan rice paper
+    vec3 xuanBaseShade  = vec3(0.934, 0.925, 0.907); // subtle aged paper mottle
     float ndotlSmooth = clamp(dot(smoothN, keyLight) * 0.5 + 0.5, 0.0, 1.0);
-    float ndotlTerrain = clamp(dot(terrainN, keyLight) * 0.5 + 0.5, 0.0, 1.0);
-    float reliefShade = clamp(dot(terrainN, keyLight) - dot(smoothN, keyLight), -0.75, 0.75);
+    vec3 oceanCol = mix(xuanBaseShade, xuanBaseBright, smoothstep(0.12, 0.85, ndotlSmooth * 0.65 + washFbm * 0.35));
 
-    // ── 2. LIQUID TRANSLUCENT SONG-HUAQING & CELADON OCEAN + CURSOR/CLICK WATER WAKES ──
-    float shelfHalo = exp(-offDist * 8.2) * uWatercolorReady;
-    float midSea = exp(-offDist * 2.6) * uWatercolorReady;
-    float shoalSand = exp(-offDist * 26.0) * uWatercolorReady;
+    // (a) Coastal Wet-Ink Capillary Bleed & Faint Song Huaqing Water-Mouth Halo ('水口渗墨 · 淡花青晕圈')
+    float waterMouthBleed = exp(-offDist * (28.0 - 12.0 * scrFiber)) * (0.62 + 0.38 * washFbm) * uWatercolorReady;
+    float shelfHuaqingWash = exp(-offDist * 8.5) * (0.55 + 0.45 * dualB) * uWatercolorReady;
+    float shelfWaterMarkRim = exp(-pow((offDist - (0.046 + (washFbm - 0.5) * 0.022)) / 0.011, 2.0)) * uWatercolorReady;
 
-    vec3 shoalReefCol = vec3(0.812, 0.852, 0.832);
-    vec3 shelfJadeCol = vec3(0.736, 0.810, 0.808);
-    vec3 sunlitSeaCol = vec3(0.836, 0.874, 0.880);
-    vec3 deepSeaCol   = vec3(0.742, 0.796, 0.818);
-    vec3 abyssCol     = vec3(0.674, 0.744, 0.778);
+    vec3 dampInkHalo  = vec3(0.755, 0.775, 0.785); // 宿墨渗纸水晕
+    vec3 paleHuaqing  = vec3(0.838, 0.872, 0.876); // 清花青极淡罩水
+    vec3 waterRimTint = vec3(0.745, 0.792, 0.806); // 水渍毛细干边
 
-    vec3 oceanCol = mix(deepSeaCol, sunlitSeaCol, smoothstep(0.08, 0.86, ndotlSmooth));
-    float abyssMask = clamp((0.56 - dualB) * 1.25, 0.0, 0.68) * uWatercolorReady;
-    oceanCol = mix(oceanCol, abyssCol, abyssMask);
-    oceanCol = mix(oceanCol, shelfJadeCol, shelfHalo * 0.78 + midSea * 0.24);
-    oceanCol = mix(oceanCol, shoalReefCol, shoalSand * 0.48);
+    oceanCol = mix(oceanCol, paleHuaqing, shelfHuaqingWash * 0.38);
+    oceanCol = mix(oceanCol, waterRimTint, shelfWaterMarkRim * 0.22);
+    oceanCol = mix(oceanCol, dampInkHalo, waterMouthBleed * 0.34);
 
-    float waveRelief = clamp(dot(terrainN, keyLight) - dot(smoothN, keyLight), -0.35, 0.35);
-    oceanCol += vec3(0.11, 0.12, 0.11) * max(0.0, waveRelief) - vec3(0.09, 0.08, 0.06) * max(0.0, -waveRelief);
-    float waterFresnel = pow(1.0 - clamp(terrainN.z, 0.0, 1.0), 3.0);
-    oceanCol = mix(oceanCol, vec3(0.935, 0.946, 0.944), waterFresnel * 0.36);
+    // (b) Ma Yuan *Twelve Water Studies* ('马远《水图》：鱼鳞水口波 + 洞庭风细') Directional Calligraphic Wave-Crests!
+    // Uses directional wind-swell coordinates + narrow near-shore envelope (offDist < 0.042) so bays NEVER form closed bullseyes!
+    float waveTime = uMotion > 0.5 ? uTime * 0.85 : 0.35;
+    float lonRad = atan(globePos.x, globePos.z);
+    float latRad = asin(clamp(vLocalPos.y, -1.0, 1.0));
+    float uSw = lonRad * cosLat * 18.0 + (washFbm - 0.5) * 2.2;
+    float vSw = latRad * 44.0 + sin(uSw * 1.35 - waveTime * 0.55) * 0.85 + (fineFbm - 0.5) * 1.4;
 
-    float surfGate = smoothstep(0.28, 0.68, fbm3(vLocalPos * 15.0 + vec3(0.0, waveT * 0.25, 0.0)));
-    float surfEnvelope = exp(-offDist * 12.5) * smoothstep(0.0015, 0.010, offDist) * surfGate * uWatercolorReady;
-    float crestFoam = pow(max(0.0, cos(shoalPhase * 2.0)), 12.0) * surfEnvelope;
-    float troughInk = pow(max(0.0, cos(shoalPhase * 2.0 + 1.35)), 8.0) * surfEnvelope;
-    oceanCol = mix(oceanCol, vec3(0.28, 0.42, 0.48), troughInk * 0.56);
-    oceanCol = mix(oceanCol, vec3(0.976, 0.980, 0.972), crestFoam * 0.78);
+    // Family I: Tight near-shore '水口拍岸细波' (strictly within offDist < 0.036, broken into short tapered brush arcs!)
+    float shorePhase = offDist * 260.0 - waveTime * 1.1 + (washFbm - 0.5) * 3.8 + sin(uSw * 2.2) * 1.1;
+    float shoreCrest = 1.0 - smoothstep(0.0, 0.20, abs(sin(shorePhase)));
+    float shoreArcGate = smoothstep(0.48, 0.74, fbm3(vLocalPos * 22.0 + vec3(0.5, -0.3, 0.9)))
+                       * (1.0 - smoothstep(0.016, 0.038, offDist))
+                       * smoothstep(0.0020, 0.0075, offDist);
+    float coastalWaveInk = shoreCrest * shoreArcGate * uWatercolorReady;
 
-    float openWaveMask = smoothstep(0.56, 0.86, facetWave) * smoothstep(0.02, 0.10, offDist) * (0.4 + 0.6 * ndotlSmooth) * uWatercolorReady;
-    oceanCol = mix(oceanCol, vec3(0.945, 0.956, 0.950), openWaveMask * 0.28);
+    // Family II: Ma Yuan *Fish-Scale / Dongting Fine Wind* directional crescent wavelets ('鱼鳞微澜')
+    float scaleRow = vSw * 2.35 - waveTime * 0.65;
+    float rowIdx = floor(scaleRow);
+    float rowFrac = fract(scaleRow);
+    // Stagger alternate wave rows by 0.5 phase to form authentic Song-dynasty fish-scale crescent wave strokes ('鱼鳞水纹')!
+    float cellU = fract(uSw * 0.95 + mod(rowIdx, 2.0) * 0.5);
+    float crescentY = 0.32 + 0.34 * sin(cellU * 3.14159265);
+    float crescentStroke = (1.0 - smoothstep(0.0, 0.095, abs(rowFrac - crescentY)))
+                         * sin(cellU * 3.14159265); // '兰叶描' pointed tips at both ends of every wave stroke!
+    float windCluster = smoothstep(0.52, 0.76, fbm3(globePos * 4.8 + vec3(0.4, -0.2, 0.8)))
+                      * smoothstep(0.36, 0.68, dryBrushFbm)
+                      * smoothstep(0.008, 0.045, offDist)
+                      * smoothstep(0.18, 0.56, ndotv)
+                      * (1.0 - smoothstep(0.74, 0.88, abs(vLocalPos.y)));
+    float openWaveInk = crescentStroke * windCluster * uWatercolorReady;
 
-    // Upgraded Mouse Move Kelvin Water-Wake Trail (掠水成波 · 浮光尾迹)!
+    vec3 huaqingInkLine = vec3(0.26, 0.35, 0.41); // 花青调宿墨细勾水纹
+    oceanCol = mix(oceanCol, huaqingInkLine, clamp(coastalWaveInk * 0.42 + openWaveInk * 0.30, 0.0, 0.50));
+
+    // (c) Ancient Oriental Celestial-Atlas Broken Graticule Threads ('古舆图经纬游丝线') & Shelf Fibonacci Stipple
+    float latDeg = asin(clamp(vLocalPos.y, -1.0, 1.0)) * 57.2957795;
+    float lonDeg = atan(globePos.x, globePos.z) * 57.2957795;
+    float dGratLat = abs( fract((latDeg + 90.0) / 18.0 + 0.5) - 0.5 ) * 18.0;
+    float dGratLon = abs( fract((lonDeg + 180.0) / 24.0 + 0.5) - 0.5 ) * 24.0 * cosLat;
+    float gratLine = max(
+      1.0 - smoothstep(0.06, 0.22, dGratLat),
+      (1.0 - smoothstep(0.06, 0.22, dGratLon)) * smoothstep(80.0, 62.0, abs(latDeg))
+    );
+    float gratDryBreak = smoothstep(0.32, 0.68, dryBrushFbm * 0.7 + scrFiber * 0.3);
+    float gratMask = gratLine * gratDryBreak * smoothstep(0.018, 0.065, offDist) * smoothstep(0.20, 0.58, ndotv);
+    oceanCol = mix(oceanCol, vec3(0.46, 0.48, 0.49), gratMask * 0.085);
+
+    // Subtle 'cobe' Fibonacci micro-ink bathymetric stipple along continental shelves!
+    float oceanFibDot = smoothstep(0.0044, 0.0018, fibDist) * shelfHuaqingWash * smoothstep(0.46, 0.74, washFbm);
+    oceanCol = mix(oceanCol, vec3(0.34, 0.43, 0.48), oceanFibDot * 0.26);
+
+    // Apply Xuan mulberry paper fibres across the entire sea sheet
+    oceanCol = applyXuanPaperFibres(oceanCol, scrPx, 0.36, 0.05);
+
+    // Upgraded Mouse Move Calligraphic Water-Ripple Brush-Wake ('挥毫掠水 · 游丝水波')
     if ((cursorHead + cursorTrail) > 0.006 && landMask < 0.5) {
-      float pCrest = pow(max(0.0, cos(dCur0 * 64.0 - uTime * 7.8)), 8.0) * cursorHead;
-      float pTrough = pow(max(0.0, -cos(dCur0 * 64.0 - uTime * 7.8)), 7.0) * cursorHead;
-      float wakeSheen = clamp(cursorTrail * 0.52, 0.0, 0.68);
-      oceanCol = mix(oceanCol, vec3(0.22, 0.41, 0.48), pTrough * 0.58);
-      oceanCol = mix(oceanCol, vec3(0.96, 0.93, 0.80), wakeSheen * 0.46);
-      oceanCol = mix(oceanCol, vec3(0.99, 0.995, 0.985), pCrest * 0.85);
+      float brushRip = 1.0 - smoothstep(0.0, 0.26, abs(sin(minTrailD * 86.0 - uTime * 7.5 + washFbm * 3.0)));
+      float brushWash = clamp(cursorHead * 0.45 + cursorTrail * 0.34, 0.0, 0.65);
+      oceanCol = mix(oceanCol, vec3(0.76, 0.83, 0.85), brushWash * 0.36);
+      oceanCol = mix(oceanCol, vec3(0.22, 0.34, 0.41), brushRip * clamp(cursorHead + cursorTrail * 0.7, 0.0, 0.85) * 0.48);
     }
 
-    // Upgraded Mouse Click 3D Ocean Shockwave (沧海击水 · 琼花激澜)!
-    if ((clickFoamRing + clickTroughRing + clickSealCore) > 0.004 && landMask < 0.5) {
-      oceanCol = mix(oceanCol, vec3(0.20, 0.38, 0.46), clamp(clickTroughRing * 0.68, 0.0, 0.78));
-      oceanCol = mix(oceanCol, vec3(0.97, 0.86, 0.52), clamp(clickGoldPulse * 0.38, 0.0, 0.55));
-      oceanCol = mix(oceanCol, vec3(0.992, 0.996, 0.992), clamp(clickFoamRing * 0.92 + clickSealCore * 0.65, 0.0, 0.96));
+    // Upgraded Mouse Click Wet-Ink Drop Diffusion in Water ('滴墨入水 · 破墨水晕与朱砂印心')
+    if ((clickInkWash + clickCapillaryRim + clickWaterHalo + clickSealCore) > 0.004 && landMask < 0.5) {
+      oceanCol = mix(oceanCol, vec3(0.79, 0.84, 0.86), clamp(clickWaterHalo * 0.48, 0.0, 0.55));
+      oceanCol = mix(oceanCol, vec3(0.44, 0.48, 0.52), clamp(clickInkWash * 0.62, 0.0, 0.58));
+      oceanCol = mix(oceanCol, vec3(0.11, 0.14, 0.17), clamp(clickCapillaryRim * 0.68, 0.0, 0.76));
+      oceanCol = mix(oceanCol, vec3(0.79, 0.23, 0.17), clamp(clickSealCore * 0.52, 0.0, 0.62));
     }
 
-    vec3 halfVec = normalize(keyLight + vec3(0.0, 0.0, 1.0));
-    float ndothWater = max(0.0, dot(terrainN, halfVec));
-    float broadSheen = pow(ndothWater, 18.0) * 0.11;
-    float sparkleGlint = pow(ndothWater, 76.0) * 0.44;
-    oceanCol += vec3(0.96, 0.95, 0.90) * broadSheen + vec3(1.0, 0.97, 0.86) * sparkleGlint;
-    oceanCol += (scrFiber - 0.5) * 0.015;
+    // ── 2. 宋画水墨山水大陆：墨分五色层染 + Bousseau 水渍凝边 + 披麻/斧劈皴 + 焦墨勾骨 + 云断山腰 ──
+    // Compute spherical topographic gradient '(gEast, gNorth)' for directional Shanshui brushwork ('以皴代光影')!
+    float gEast = (fE.g - fW.g) / max(0.24, cosLat);
+    float gNorth = fN.g - fS.g;
+    float slopeMag = length(vec2(gEast, gNorth));
+    vec2 slopeDir = slopeMag > 0.0004 ? (vec2(gEast, gNorth) / slopeMag) : vec2(0.707, 0.707);
+    // Sun from top-left (-East, +North): shadow falls on South-East mountain faces ('阴面重墨皴擦，阳面宣纸留白')
+    float slopeSun = dot(slopeDir, normalize(vec2(0.66, -0.75)));
+    float shadowFace = clamp(0.5 - slopeSun * min(1.0, slopeMag * 18.0) * 1.15, 0.0, 1.0);
+    float litFace = clamp(0.5 + slopeSun * min(1.0, slopeMag * 18.0) * 1.25, 0.0, 1.0);
 
-    // ── 3. QIANLI-JIANGSHAN (《千里江山》随类赋彩) 3D CONTINENTS: SUMI INK + GRASSLAND GREEN + DESERT ASH-GREY + SNOWFIELD WHITE ──
-    float hiCoastRim = exp(-abs(sdf) / max(0.016, fw * 2.6)) * hiLandMask;
-    float fbCoastRim = smoothstep(0.16, 0.46, baseLand) * (1.0 - smoothstep(0.56, 0.88, baseLand));
-    float coastRim = mix(fbCoastRim, hiCoastRim, uWatercolorReady);
+    // Pre-sample night city density so Duan-inkstone washes deepen subtly under metropolitan corridors ('浓墨托流金')!
+    vec3 nightSample = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
+    float cityRaw = nightSample.r * 0.74 + nightSample.g * 0.26;
+    float cityAnchor = smoothstep(0.06, 0.22, cityRaw) * uNightReady;
 
-    float cliffShadow = exp(-offDist * 32.0) * clamp(-dot(smoothN.xy, vec2(-0.6, 0.6)), 0.0, 1.0) * uWatercolorReady;
-    oceanCol = mix(oceanCol, vec3(0.32, 0.44, 0.48), cliffShadow * 0.46);
-
-    float puddleRim = max(0.0, dualB - dualBFar) * 3.4 + max(0.0, sdfFar - sdf) * 1.6 * hiLandMask;
-
-    // Base Five-Tone Sumi Inkstone Skeleton (墨骨为魂)
-    vec3 charredInk  = vec3(0.032, 0.035, 0.041); // 焦墨 (#08090A)
-    vec3 richSumi    = vec3(0.100, 0.106, 0.118); // 浓墨 (#191B1E)
-    vec3 midWash     = vec3(0.248, 0.256, 0.274); // 重墨 (#3F4146)
-    vec3 diluteAsh   = vec3(0.540, 0.550, 0.566); // 淡墨 (#8A8C90)
-    vec3 ridgeCrest  = vec3(0.835, 0.820, 0.788);
-    vec3 paperTooth  = vec3(0.842, 0.828, 0.802);
-
-    vec3 landCol = mix(diluteAsh, midWash, smoothstep(0.16, 0.66, effWet * 0.58 + effRidge * 0.48));
-    landCol = mix(landCol, richSumi, clamp(effRidge * 0.58 + effWet * 0.26 + puddleRim * 0.46, 0.0, 0.88));
-    float canyonShadow = max(0.0, -reliefShade) * 0.96;
-    landCol = mix(
-      landCol,
-      charredInk,
-      clamp(coastRim * 0.82 + pow(effRidge, 1.36) * 0.60 + canyonShadow + puddleRim * 0.38 + (1.0 - ndotlTerrain) * 0.18, 0.0, 0.96)
+    // (a) Multi-Glaze Overlapping Watercolor Washes ('清 · 淡 · 重 · 浓 · 焦' with authoritative Song Duan-ink depth!)
+    float washPot = clamp(
+      effWet * 0.54 +
+      effRidge * 0.48 +
+      shadowFace * 0.22 * smoothstep(0.06, 0.42, effRidge) +
+      cityAnchor * 0.16 +
+      (washFbm - 0.5) * 0.15,
+      0.0,
+      1.0
     );
 
-    float sunlitRidge = max(0.0, reliefShade) * smoothstep(0.14, 0.68, effRidge);
-    landCol = mix(landCol, ridgeCrest, clamp(sunlitRidge * 1.38, 0.0, 0.68));
+    vec3 clearPaperInk = vec3(0.835, 0.822, 0.796); // 清墨宣纸底 (richer antique Xuan undertone, zero chalky wash-out!)
+    vec3 lightWashInk  = vec3(0.515, 0.520, 0.532); // 淡墨初染 (#838588)
+    vec3 heavyWashInk  = vec3(0.245, 0.254, 0.270); // 重墨积染 (#3E4145)
+    vec3 darkSumiInk   = vec3(0.098, 0.104, 0.116); // 浓墨醒山 (#191B1E)
+    vec3 charredBone   = vec3(0.030, 0.033, 0.039); // 焦墨勾皴 (#08080A)
 
-    float flyWhiteMask =
-      (1.0 - smoothstep(0.16, 0.48, effRidge)) *
-      smoothstep(0.56, 0.86, dryBrushFbm * 0.58 + scrFiber * 0.42);
-    landCol = mix(landCol, paperTooth, flyWhiteMask * 0.28);
+    float glaze1 = smoothstep(0.16, 0.27, washPot);
+    float glaze2 = smoothstep(0.38, 0.50, washPot);
+    float glaze3 = smoothstep(0.60, 0.73, washPot);
 
-    // (A) GRASSLAND & FOREST SONG MINERAL GREEN (草原绿色元素 · 汁绿与千里江山石绿点染)
-    float greenMask = smoothstep(0.53, 0.82, biome);
+    vec3 landCol = clearPaperInk;
+    landCol = mix(landCol, lightWashInk, glaze1 * 0.90);
+    landCol = mix(landCol, heavyWashInk, glaze2 * 0.90);
+    landCol = mix(landCol, darkSumiInk, glaze3 * 0.90);
+
+    // Focused sunlit ridge-edge '飞白高光' (crisp dry-brush highlight on sunlit crests without bleaching broad plains!)
+    float litPaperReserve = smoothstep(0.68, 0.94, litFace) * smoothstep(0.24, 0.68, effRidge) * smoothstep(0.45, 0.82, dryBrushFbm);
+    landCol = mix(landCol, vec3(0.895, 0.882, 0.855), litPaperReserve * 0.44);
+
+    // Restrained basin dry-brush paper tooth ('枯笔飞白露纸')
+    float flyWhite = (1.0 - smoothstep(0.14, 0.40, effRidge)) * smoothstep(0.66, 0.90, dryBrushFbm * 0.56 + scrFiber * 0.44) * (1.0 - cityAnchor * 0.75);
+    landCol = mix(landCol, vec3(0.890, 0.878, 0.852), flyWhite * 0.36);
+
+    // Exact Bousseau Capillary Edge Darkening ('边浓中淡 · 水渍毛细沉积') from far-neighborhood wash contrast!
+    float washPotFar = clamp(fFar.b * 0.54 + fFar.g * 0.46, 0.0, 1.0);
+    float lumFarApprox = mix(0.84, 0.12, smoothstep(0.16, 0.74, washPotFar));
+    float coastDryPool = exp(-abs(sdf) / max(0.016, fw * 2.8)) * hiLandMask;
+    lumFarApprox = min(1.0, lumFarApprox + coastDryPool * 0.38);
+    landCol = bousseauEdgeDarken(landCol, lumFarApprox, scrPx, 1.95, 0.36);
+
+    // (b) Fine Strassmann Hairy-Brush Topographic '披麻皴 / 斧劈皴' Bristle Strokes Oriented Along 3D Mountain Slopes!
+    vec2 eqPos = vec2(vUv.x * 2.0 * cosLat, vUv.y) * 235.0 + vec2(washFbm, fineFbm) * 1.6;
+    float alongSlope = dot(eqPos, slopeDir);
+    float acrossSlope = dot(eqPos, vec2(-slopeDir.y, slopeDir.x));
+    float bristleA = noise2(vec2(alongSlope * 1.50, acrossSlope * 18.5));
+    float bristleB = noise2(vec2(alongSlope * 2.85 + 4.7, acrossSlope * 31.0 - 3.1));
+    float drySkip = smoothstep(0.36, 0.78, fbm2(vec2(alongSlope * 0.52, acrossSlope * 2.6)));
+    float cunBristles = smoothstep(0.56, 0.86, bristleA * 0.60 + bristleB * 0.40) * drySkip;
+    float cunWeight =
+      cunBristles *
+      smoothstep(0.12, 0.50, effRidge) *
+      (0.22 + 0.78 * smoothstep(0.30, 0.82, shadowFace)) *
+      uWatercolorReady;
+    landCol = mix(landCol, charredBone, clamp(cunWeight * 0.78, 0.0, 0.82));
+
+    // (c) 'shuding/cobe' Spherical Fibonacci Calligraphic Micro-Ink Stipple ('宿墨微点苔')
+    float stippleCluster = smoothstep(0.36, 0.74, washFbm * 0.60 + fineFbm * 0.40);
+    float dotRadius = (0.0026 + 0.0030 * effWet) * (0.68 + 0.62 * fibSeed);
+    float fibInkDot = smoothstep(dotRadius, dotRadius * 0.30, fibDist) * stippleCluster;
+    landCol = mix(landCol, charredBone, fibInkDot * 0.46);
+
+    // (d) Restrained Song-Dynasty '浅绛青绿 · 没骨淡设色' Translucent Mineral Biomes (Authoritative Sumi Ink Bone!)
+    //   (i) Grassland & Monsoon Forest ('草原绿 — 宋画老汁绿/苍翠石绿水彩罩染')
+    float greenMask = smoothstep(0.56, 0.84, biome);
     if (greenMask > 0.005) {
-      vec3 deepMalachite = vec3(0.11, 0.24, 0.17); // 苍翠深林墨绿
-      vec3 meadowGreen   = vec3(0.28, 0.48, 0.28); // 草原艾草汁绿
-      vec3 sunlitSteppe  = vec3(0.46, 0.63, 0.38); // 晴原春草石绿
-      vec3 grassTint = mix(deepMalachite, meadowGreen, smoothstep(0.20, 0.72, ndotlTerrain * 0.68 + washFbm * 0.32));
-      grassTint = mix(grassTint, sunlitSteppe, clamp(max(0.0, reliefShade) * 1.25 + smoothstep(0.62, 0.92, ndotlTerrain) * 0.45, 0.0, 0.82));
-      // Preserve dark Sumi ink coastal edges & deep canyon shadows while glazing plains & slopes in living mineral green!
-      float inkPreserve = clamp(coastRim * 0.72 + canyonShadow * 0.76, 0.0, 0.86);
-      landCol = mix(landCol, grassTint, greenMask * (1.0 - inkPreserve) * 0.78);
+      vec3 deepPineJade    = vec3(0.17, 0.31, 0.21); // 苍翠深汁绿 (deep Song pine-jade inkstone)
+      vec3 steppeMalachite = vec3(0.34, 0.48, 0.32); // 晴原艾草二绿 (translucent steppe malachite)
+      float greenPool = smoothstep(0.24, 0.70, effWet * 0.62 + shadowFace * 0.38);
+      vec3 grassWash = mix(steppeMalachite, deepPineJade, greenPool);
+      float landLum = dot(landCol, vec3(0.299, 0.587, 0.114));
+      float midToneWindow = smoothstep(0.06, 0.26, landLum) * (1.0 - cityAnchor * 0.55);
+      vec3 glazedGreen = mix(landCol, grassWash, 0.62);
+      landCol = mix(landCol, glazedGreen, greenMask * midToneWindow * 0.76);
     }
 
-    // (B) DESERT ASH-GREY & WEATHERED GOBI SANDSTONE (沙漠灰色元素 · 大漠苍灰砾砂)
+    //   (ii) Arid Deserts & Gobi ('沙漠灰 — 浅绛苍灰砾砂枯擦')
+    float desertMask = smoothstep(0.40, 0.12, biome);
     if (desertMask > 0.005) {
-      float duneWave = sin(vLocalPos.y * 145.0 + washFbm * 8.5 + vLocalPos.x * 32.0) * 0.5 + 0.5;
-      vec3 basaltAsh   = vec3(0.39, 0.385, 0.375); // 砾漠暗苍灰
-      vec3 gobiSlate   = vec3(0.585, 0.570, 0.542); // 戈壁银灰砂
-      vec3 sunlitDune  = vec3(0.748, 0.725, 0.680); // 受光风蚀浅灰砂
-      vec3 desertCol = mix(basaltAsh, gobiSlate, smoothstep(0.18, 0.70, ndotlTerrain * 0.72 + duneWave * 0.28));
-      desertCol = mix(desertCol, sunlitDune, clamp(max(0.0, reliefShade) * 1.15 + smoothstep(0.56, 0.90, ndotlTerrain) * 0.52, 0.0, 0.86));
-      float highRockKeep = smoothstep(0.52, 0.82, effRidge) * 0.68;
-      float desertInkKeep = clamp(coastRim * 0.68 + canyonShadow * 0.66 + highRockKeep, 0.0, 0.86);
-      landCol = mix(landCol, desertCol, desertMask * (1.0 - desertInkKeep) * 0.86);
+      float windSweep = noise2(vec2(vUv.x * 240.0 * cosLat + washFbm * 6.0, vUv.y * 560.0));
+      vec3 basaltAshGrey = vec3(0.46, 0.448, 0.425); // 砾漠暗苍灰
+      vec3 gobiSandGrey  = vec3(0.73, 0.705, 0.660); // 戈壁风蚀银砂灰
+      vec3 desertWash = mix(basaltAshGrey, gobiSandGrey, smoothstep(0.22, 0.78, windSweep * 0.42 + litFace * 0.58));
+      float highRockBone = smoothstep(0.48, 0.80, effRidge) * 0.74;
+      landCol = mix(landCol, desertWash, desertMask * (1.0 - highRockBone) * (1.0 - cunWeight * 0.78) * 0.72);
+      landCol = mix(landCol, vec3(0.24, 0.23, 0.21), fibInkDot * desertMask * 0.42);
     }
 
-    // (C) SNOWFIELDS & HIGH-ALTITUDE ALPINE SNOWCAPS (雪原白色元素 · 北国雪原、格陵兰、南极与高山终年积雪)
+    //   (iii) Snowfields & High Alpine Peaks ('雪原白 — 借地留白 · 蛤粉积雪 · 焦墨破雪')
+    //   Antarctica & Greenland keep 85%+ luminous pure '蛤粉雪白' interior with crisp dark coastal ice-cliffs & thin ridge crevices!
     float latSin = clamp(vLocalPos.y, -1.0, 1.0);
-    float antSnow = smoothstep(-0.845, -0.945, latSin);
-    // Greenland 3D geographic mask (~72N, -40W -> globePos around (-0.20, 0.95, 0.24))
+    float antSnow = smoothstep(-0.838, -0.925, latSin);
     float greenlandDot = dot(globePos, normalize(vec3(-0.20, 0.95, 0.24)));
     float greenlandSnow = smoothstep(0.952, 0.978, greenlandDot + (washFbm - 0.5) * 0.015);
-    // Sweeping Northern Siberia, Alaska & Canadian Arctic Snow-Plains (> 64N with organic FBM snowdrift border)
-    float northernSnowPlains = smoothstep(0.896, 0.958, latSin + (washFbm - 0.5) * 0.062);
-    // Crisp High-Altitude 3D Mountain Crest Snowcaps (crowns sharp peaks of Himalayas, Kunlun, Tian Shan, Alps, Rockies, Andes — never a flat white plateau blob!)
-    float ridgeProminence = clamp((effRidge - fFar.g * 0.90) * 6.5, 0.0, 1.0);
-    float snowLine = mix(0.80, 0.54, smoothstep(0.46, 0.88, abs(latSin)));
+    float northernSnowPlains = smoothstep(0.902, 0.962, latSin + (washFbm - 0.5) * 0.056);
+    float ridgeProminence = clamp((effRidge - fFar.g * 0.91) * 7.2, 0.0, 1.0);
+    float snowLine = mix(0.79, 0.53, smoothstep(0.46, 0.88, abs(latSin)));
     float alpineSnow =
-      smoothstep(snowLine - 0.05, snowLine + 0.12, effRidge + ridgeProminence * 0.09 + (dryBrushFbm - 0.5) * 0.05) *
-      (0.35 + 0.65 * ridgeProminence) *
-      (1.0 - clamp(canyonShadow * 1.05, 0.0, 0.82)) *
+      smoothstep(snowLine - 0.05, snowLine + 0.11, effRidge + ridgeProminence * 0.10 + (dryBrushFbm - 0.5) * 0.05) *
+      (0.32 + 0.68 * ridgeProminence) *
+      (1.0 - shadowFace * 0.48) *
       uWatercolorReady;
 
     float totalSnow = clamp(
-      max(max(antSnow, greenlandSnow * 0.96), max(northernSnowPlains * 0.88, alpineSnow * 0.90)),
+      max(max(antSnow, greenlandSnow * 0.96), max(northernSnowPlains * 0.86, alpineSnow * 0.92)),
       0.0,
       1.0
     );
     if (totalSnow > 0.005) {
-      vec3 snowShadow = vec3(0.75, 0.80, 0.835);   // 雪谷冷青影
-      vec3 snowField  = vec3(0.948, 0.958, 0.960); // 蛤粉雪原白
-      vec3 snowCrest  = vec3(0.992, 0.995, 0.994); // 晴雪耀白高光
-      vec3 glacierCol = mix(snowShadow, snowField, smoothstep(0.14, 0.80, ndotlTerrain));
-      glacierCol = mix(glacierCol, snowCrest, clamp(max(0.0, reliefShade) * 1.35 + smoothstep(0.72, 0.96, ndotlTerrain) * 0.45, 0.0, 0.88));
-      vec3 iceCliffInk = vec3(0.16, 0.21, 0.24);
-      float rockRibs = clamp(coastRim * 0.84 + canyonShadow * 0.78, 0.0, 0.86);
-      vec3 snowLandCol = mix(glacierCol, iceCliffInk, rockRibs * (0.45 + 0.55 * antSnow));
-      landCol = mix(landCol, snowLandCol, totalSnow * 0.92);
+      vec3 clamShellSnow = vec3(0.972, 0.968, 0.956); // 蛤粉宣纸高洁雪白
+      vec3 snowMistShade = vec3(0.878, 0.892, 0.898); // 雪原极淡花青冰影
+      vec3 snowCol = mix(snowMistShade, clamShellSnow, smoothstep(0.18, 0.72, litFace * 0.62 + (1.0 - washFbm) * 0.38));
+      // Restrict dark '焦墨破雪' rock ribs on Antarctica/Greenland strictly to coastal ice-cliffs & sharp ridge crests (never blotchy grey interiors)!
+      float polarInteriorClean = max(antSnow, greenlandSnow) * smoothstep(0.015, 0.055, sdf);
+      float fineIceCrevice = cunWeight * smoothstep(0.54, 0.84, ridgeProminence + effRidge * 0.35);
+      float snowRockCrevice = clamp(
+        coastDryPool * 0.72 + mix(cunWeight * 0.78, fineIceCrevice * 0.65, polarInteriorClean),
+        0.0,
+        0.84
+      );
+      snowCol = mix(snowCol, vec3(0.12, 0.14, 0.17), snowRockCrevice * 0.62);
+      landCol = mix(landCol, snowCol, totalSnow * 0.94);
     }
 
-    // Upgraded Mouse Move Land Brush-Aura & Topographic Spotlight (拂山生岚 · 灵气微光)!
+    // (e) '云断山腰' (Subtle Drifting Shanshui Mountain-Waist Mist Tongues — Never Washing Out Dark Ink Core!)
+    float mistTime = uMotion > 0.5 ? uTime * 0.025 : 0.0;
+    float waistCloudNoise = fbm3(vec3(globePos.x * 4.2 - mistTime, globePos.y * 12.5 + 1.3, globePos.z * 4.2 + mistTime * 0.7));
+    float waistBand =
+      smoothstep(0.08, 0.22, effRidge) *
+      (1.0 - smoothstep(0.32, 0.50, effRidge)) *
+      smoothstep(0.64, 0.88, waistCloudNoise) *
+      smoothstep(0.025, 0.070, sdf) *
+      (1.0 - cityAnchor * 0.80) *
+      (1.0 - antSnow * 0.85) *
+      uShowInkMist *
+      uWatercolorReady;
+    vec3 mountainMistHue = vec3(0.948, 0.940, 0.924);
+    landCol = mix(landCol, mountainMistHue, waistBand * 0.46);
+
+    // (f) Razor-Fine Calligraphic '勾线' ('狼毫中锋细勾岸 · 折带勾山脊' — Zero Thick Wormy Blobs!)
+    float coastBrushPress = 0.48 + 0.88 * smoothstep(0.30, 0.76, washFbm);
+    float coastDrySkip = 1.0 - 0.72 * smoothstep(0.75, 0.90, dryBrushFbm);
+    float coastLineW = max(0.0032, fw * 1.35) * coastBrushPress;
+    float coastInkStroke = exp(-pow(abs(sdf + organicEdge * 0.55) / coastLineW, 1.75)) * coastDrySkip * uWatercolorReady;
+
+    // Needle-crisp Laplacian ridge-spine hairline ('狼毫铁线勾山骨')
+    float crestSharp = max(0.0, effRidge - fNear.g * 0.985) * 22.0;
+    float crestDrySkip = smoothstep(0.36, 0.76, dryBrushFbm * 0.65 + scrFiber * 0.35);
+    float ridgeInkStroke =
+      smoothstep(0.52, 0.95, crestSharp) *
+      smoothstep(0.34, 0.68, effRidge) *
+      crestDrySkip *
+      (1.0 - waistBand * 0.85) *
+      (1.0 - max(antSnow, greenlandSnow) * 0.55) *
+      uWatercolorReady;
+
+    // Apply paper-fibre texture to continents before laying top crisp brush ink ('23ag1' paint order!)
+    landCol = applyXuanPaperFibres(landCol, scrPx, 0.30, 0.08);
+    landCol = mix(landCol, charredBone, clamp(ridgeInkStroke * 0.76, 0.0, 0.82));
+
+    // Upgraded Mouse Move Land Mountain-Mist & Gold-Leaf Breeze ('拂山生岚 · 金粉微飏')
     if ((cursorHead + cursorTrail) > 0.006 && landMask >= 0.5) {
-      float landAura = clamp(cursorHead * 0.75 + cursorTrail * 0.42, 0.0, 0.85);
-      vec3 auraTint = mix(vec3(0.96, 0.84, 0.50), vec3(0.58, 0.82, 0.54), greenMask * 0.65);
-      landCol = mix(landCol, auraTint, landAura * (0.16 + 0.34 * smoothstep(0.2, 0.8, effRidge)));
+      float landBreeze = clamp(cursorHead * 0.68 + cursorTrail * 0.38, 0.0, 0.82);
+      vec3 breezeMist = mix(mountainMistHue, vec3(0.95, 0.84, 0.54), smoothstep(0.25, 0.72, effRidge) * 0.65);
+      landCol = mix(landCol, breezeMist, landBreeze * 0.32);
     }
 
-    // Upgraded Mouse Click Land Topographic Gold-Vermilion Shockwave & Seal Mark (点山振岳 · 朱砂金印脉动)!
-    if ((clickGoldPulse + clickSealCore) > 0.004 && landMask >= 0.5) {
-      vec3 pulseGold = vec3(0.98, 0.82, 0.42);
-      vec3 sealVermilion = vec3(0.84, 0.26, 0.19); // #D64230 Cinnabar seal touch!
-      float ridgeCatch = 0.45 + 0.55 * smoothstep(0.15, 0.75, effRidge);
-      landCol = mix(landCol, pulseGold, clamp(clickGoldPulse * 0.68 * ridgeCatch, 0.0, 0.82));
-      landCol = mix(landCol, sealVermilion, clamp(clickSealCore * 0.72, 0.0, 0.78));
+    // Upgraded Mouse Click Land Wet-Ink Bloom & Vermilion Artist Seal ('点山破墨 · 朱砂钤印')
+    if ((clickInkWash + clickCapillaryRim + clickSealCore) > 0.004 && landMask >= 0.5) {
+      vec3 pulseGold = vec3(0.94, 0.78, 0.38);
+      vec3 cinnabarSeal = vec3(0.80, 0.22, 0.16); // #CC3829 authentic vermilion seal paste!
+      float ridgeCatch = 0.35 + 0.65 * smoothstep(0.18, 0.74, effRidge);
+      landCol = mix(landCol, charredBone, clamp(clickCapillaryRim * 0.52 * (1.0 - ridgeCatch * 0.5), 0.0, 0.65));
+      landCol = mix(landCol, pulseGold, clamp(clickGoldPulse * 0.64 * ridgeCatch, 0.0, 0.76));
+      landCol = mix(landCol, cinnabarSeal, clamp(clickSealCore * 0.78, 0.0, 0.82));
     }
 
+    // Composite Xuan-paper Ocean & Shanshui Continents, then lay Coastline Calligraphic '焦墨勾线' cleanly across shore!
     vec3 surfaceCol = mix(oceanCol, landCol, landMask);
+    surfaceCol = mix(surfaceCol, charredBone, clamp(coastInkStroke * 0.84, 0.0, 0.88));
 
-    vec3 xuanPaperBg = vec3(0.961, 0.953, 0.937);
-    vec3 rimCol = mix(xuanPaperBg, vec3(0.76, 0.745, 0.72), landMask * 0.22);
-    surfaceCol = mix(surfaceCol, rimCol, mix(smoothstep(0.46, 0.08, ndotv), fresnel * 0.26, landMask));
+    // Aerial Perspective ('近浓远淡 · 远山宿墨入雾'): Distant limb ridges soften into bluish-warm antique ink & Xuan mist!
+    vec3 farShanshuiHaze = vec3(0.50, 0.53, 0.56);
+    float limbDepth = smoothstep(0.42, 0.06, ndotv);
+    surfaceCol = mix(surfaceCol, mix(surfaceCol, farShanshuiHaze, 0.45), limbDepth * landMask * 0.62);
+    surfaceCol = mix(surfaceCol, xuanBaseBright, mix(smoothstep(0.48, 0.10, ndotv), fresnel * 0.38, landMask));
 
-    // Shimmering Golden-Ivory Metropolitan Constellations nestled in valleys & coasts
-    vec3 nightSample = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
-    float cityRaw = nightSample.r * 0.74 + nightSample.g * 0.26;
+    // Shimmering Golden-Ivory Metropolitan Constellations nestled inside dark Sumi ink valleys ('万家灯火流金微星')
     float liveCity = smoothstep(0.068, 0.24, cityRaw) * uNightReady * (1.0 - antSnow) * (1.0 - greenlandSnow);
-    float city = liveCity * (0.26 + 0.74 * landMask) * (1.0 - fresnel * 0.28);
+    float city = liveCity * (0.20 + 0.80 * landMask) * (1.0 - fresnel * 0.32) * (1.0 - waistBand * 0.45);
     float twinkle = uMotion > 0.5 ? (0.88 + 0.12 * sin(uTime * 1.7 + vUv.x * 98.0 + vUv.y * 52.0)) : 1.0;
-    vec3 cityGold = mix(vec3(0.96, 0.79, 0.42), vec3(1.0, 0.985, 0.92), pow(max(0.0, city), 0.68));
-    surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.96 * twinkle, 0.0, 0.97));
-    surfaceCol += cityGold * pow(max(0.0, city), 1.05) * 0.84 * twinkle;
+    vec3 cityGold = mix(vec3(0.95, 0.77, 0.38), vec3(1.0, 0.985, 0.92), pow(max(0.0, city), 0.68));
+    surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.94 * twinkle, 0.0, 0.96));
+    surfaceCol += cityGold * pow(max(0.0, city), 1.10) * 0.72 * twinkle;
 
-    float oceanRimMelt = smoothstep(0.16, 0.54, ndotv + (washFbm - 0.5) * 0.28);
-    float oceanAlpha = oceanRimMelt * (0.86 + 0.11 * shelfHalo + 0.03 * washFbm);
-    float rimBreak = smoothstep(0.03, 0.26, ndotv + (dryBrushFbm - 0.5) * 0.22);
-    float landAlpha = 0.98 * rimBreak;
-    float finalAlpha = clamp(mix(oceanAlpha, landAlpha, landMask), 0.0, 0.98);
+    // '藏露溶散' Zero-Hard-Border Xuan-Paper Dissolution:
+    // Open ocean is largely transparent/translucent into the page's #F5F3EF Xuan paper except where water-lines,
+    // coastal ink-bleed, or click ripples are drawn — completely eliminating the 3D circular ball sticker!
+    float oceanInkActivity = clamp(
+      waterMouthBleed * 0.85 +
+      shelfHuaqingWash * 0.65 +
+      coastalWaveInk * 0.95 +
+      openWaveInk * 0.85 +
+      gratMask * 0.55 +
+      (cursorHead + cursorTrail) * 0.65 +
+      (clickInkWash + clickCapillaryRim + clickWaterHalo + clickSealCore) * 0.95,
+      0.0,
+      1.0
+    );
+    float oceanRimMelt = smoothstep(0.18, 0.58, ndotv + (washFbm - 0.5) * 0.30);
+    float oceanAlpha = oceanRimMelt * (0.26 + 0.68 * oceanInkActivity);
+    float rimBreak = smoothstep(0.02, 0.24, ndotv + (dryBrushFbm - 0.5) * 0.22);
+    float landAlpha = 0.985 * rimBreak;
+    float finalAlpha = clamp(mix(oceanAlpha, landAlpha, clamp(landMask + coastInkStroke * 0.65, 0.0, 1.0)), 0.0, 0.985);
     gl_FragColor = vec4(surfaceCol, finalAlpha);
   }
 `;
 
-// Stratum 1: Coast-Hugging Bezier Ocean-Current Sea-Foam, Sun-Glint & Water-Eddy Comet Droplets!
+// Stratum 1: Coast-Hugging Ma-Yuan Water-Current Ink & Mud-Gold Droplets (visible on #F5F3EF Xuan paper!)
 const OCEAN_CURRENT_VERTEX = /* glsl */ `
   attribute vec3 aP0;
   attribute vec3 aP1;
@@ -680,7 +876,7 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
 
     vec3 viewN = normalize(normalMatrix * unitN);
     float ndotv = viewN.z;
-    if (ndotv < 0.06) {
+    if (ndotv < 0.08) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vAlpha = 0.0;
       vDir2D = vec2(1.0, 0.0);
@@ -694,7 +890,7 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
       if (cDist < 0.42 && cDist > 0.0001) {
         float falloff = pow(1.0 - cDist / 0.42, 1.45) * uCursorStrength;
         vec3 swirl = normalize(cross(unitN, delta));
-        pos += (swirl * 0.048 + uCursorVelLocal * 0.056 + unitN * 0.024) * falloff;
+        pos += (swirl * 0.046 + uCursorVelLocal * 0.054 + unitN * 0.020) * falloff;
         curveVel += (swirl * 0.22 + uCursorVelLocal * 0.28) * falloff;
         wakeBoost = falloff;
       }
@@ -704,7 +900,7 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
     float clickBoost = evalClickWaveOnParticle(unitN, clickPush);
     pos += clickPush;
     if (clickBoost > 0.01) {
-      vColor = mix(vColor, vec3(0.99, 0.96, 0.84), clamp(clickBoost * 0.75, 0.0, 0.85));
+      vColor = mix(vColor, vec3(0.14, 0.22, 0.28), clamp(clickBoost * 0.65, 0.0, 0.78));
     }
 
     vec3 mvVel = normalMatrix * curveVel;
@@ -712,12 +908,12 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
     vDir2D = vLen > 0.0001 ? normalize(vec2(mvVel.x, -mvVel.y)) : vec2(1.0, 0.0);
 
     float lifeFade = sin(tau * 3.14159265);
-    float limbFade = smoothstep(0.10, 0.38, ndotv);
-    vAlpha = (0.64 + 0.30 * wakeBoost + 0.32 * clickBoost + 0.14 * uDragEnergy) * pow(max(0.0, lifeFade), 0.60) * limbFade;
+    float limbFade = smoothstep(0.14, 0.44, ndotv);
+    vAlpha = (0.44 + 0.28 * wakeBoost + 0.30 * clickBoost + 0.12 * uDragEnergy) * pow(max(0.0, lifeFade), 0.65) * limbFade;
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * 1.48 * uPixelRatio * uScalePx * (0.88 + 0.26 * lifeFade + 0.34 * wakeBoost + 0.42 * clickBoost);
+    gl_PointSize = aSize * 1.42 * uPixelRatio * uScalePx * (0.86 + 0.26 * lifeFade + 0.32 * wakeBoost + 0.38 * clickBoost);
   }
 `;
 
@@ -734,18 +930,18 @@ const OCEAN_CURRENT_FRAGMENT = /* glsl */ `
     vec2 p = gl_PointCoord - vec2(0.5);
     vec2 perp = vec2(-vDir2D.y, vDir2D.x);
 
+    // Tapered '兰叶游丝' calligraphic water-tick profile!
     float rawAlong = dot(p, vDir2D);
     float rawAcross = dot(p, perp);
-    float alongNorm = rawAlong > 0.0 ? (rawAlong / 0.22) : (rawAlong / 0.46);
-    float tailPinch = rawAlong < 0.0 ? mix(1.0, 2.2, clamp(-rawAlong / 0.46, 0.0, 1.0)) : 1.0;
-    float acrossNorm = (rawAcross * tailPinch) / 0.16;
+    float alongNorm = rawAlong > 0.0 ? (rawAlong / 0.26) : (rawAlong / 0.48);
+    float tailPinch = rawAlong < 0.0 ? mix(1.0, 2.5, clamp(-rawAlong / 0.48, 0.0, 1.0)) : mix(1.0, 1.8, clamp(rawAlong / 0.26, 0.0, 1.0));
+    float acrossNorm = (rawAcross * tailPinch) / 0.13;
 
     float d2 = alongNorm * alongNorm + acrossNorm * acrossNorm;
     if (d2 > 1.0) discard;
     float d = sqrt(d2);
-    float headCore = rawAlong > -0.05 ? exp(-d * 2.0) : exp(-d * 2.7);
-    float feather = (1.0 - d2) * headCore;
-    float a = clamp(vAlpha * feather * 1.38, 0.0, 0.96);
+    float feather = (1.0 - d2) * exp(-d * 1.85);
+    float a = clamp(vAlpha * feather * 1.35, 0.0, 0.88);
     if (a < 0.006) discard;
     gl_FragColor = vec4(vColor, a);
   }
@@ -776,7 +972,7 @@ const OCEAN_RIBBON_VERTEX = /* glsl */ `
 
     vec3 viewN = normalize(normalMatrix * aNormal);
     float ndotv = viewN.z;
-    vLimb = smoothstep(0.14, 0.46, ndotv);
+    vLimb = smoothstep(0.18, 0.52, ndotv);
 
     vec3 pos = position;
     if (uCursorStrength > 0.004) {
@@ -794,13 +990,15 @@ const OCEAN_RIBBON_VERTEX = /* glsl */ `
     vec2 dir2D = tLen > 0.001 ? (mvTan.xy / tLen) : vec2(1.0, 0.0);
     vec2 perp2D = vec2(-dir2D.y, dir2D.x);
 
-    float taper = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
-    float halfWid = 0.0080 * wScale * (0.28 + 0.72 * taper);
+    // Graceful '兰叶/游丝描' brush-width profile ('sin(pi*t)^0.8')
+    float taper = pow(max(0.0, sin(clamp(uv.x, 0.0, 1.0) * 3.14159265)), 0.80);
+    float halfWid = 0.0068 * wScale * (0.18 + 0.82 * taper);
     mvPos.xy += perp2D * ((uv.y > 0.5 ? 1.0 : -1.0) * halfWid);
     gl_Position = projectionMatrix * mvPos;
   }
 `;
 
+// Ma-Yuan Calligraphic Multi-Bristle '飞白' Water-Vein Ribbons on Xuan Paper!
 const OCEAN_RIBBON_FRAGMENT = /* glsl */ `
   precision highp float;
 
@@ -820,17 +1018,20 @@ const OCEAN_RIBBON_FRAGMENT = /* glsl */ `
     float sinV = sin(clamp(v, 0.0, 1.0) * 3.14159265);
     float endFade = sin(clamp(t, 0.0, 1.0) * 3.14159265);
 
-    float wakeWash = pow(sinV, 1.35);
-    float crestThread = pow(sinV, 7.5);
+    // Multi-bristle parallel '游丝飞白' water threads across the brush width!
+    float bristleThreads = 0.45 + 0.55 * sin(v * 21.991 + vPhase * 12.0 + sin(t * 9.42) * 1.4);
+    float hairlineCore = pow(max(0.0, sinV), 4.2);
+    float softWash = pow(max(0.0, sinV), 1.4) * bristleThreads;
 
     float flowWave = uMotion > 0.5 ? fract(t - uTime * vSpeed + vPhase) : fract(t + vPhase);
-    float pulse = 0.36 + 0.64 * pow(sin(flowWave * 3.14159265), 1.9);
+    float pulse = 0.28 + 0.72 * pow(sin(flowWave * 3.14159265), 1.8);
 
-    vec3 huaqingWake = mix(vec3(0.30, 0.45, 0.51), vec3(0.76, 0.62, 0.32), vWarm * 0.65);
-    vec3 foamCrest   = mix(vec3(0.96, 0.98, 0.97), vec3(0.98, 0.90, 0.66), vWarm * 0.80);
+    // Song Huaqing-Sumi water ink ('花青宿墨') + restrained warm-current mud-gold ('泥金')
+    vec3 huaqingThread = mix(vec3(0.26, 0.36, 0.42), vec3(0.72, 0.56, 0.26), vWarm * 0.62);
+    vec3 diluteWash    = mix(vec3(0.46, 0.55, 0.59), vec3(0.84, 0.71, 0.42), vWarm * 0.55);
 
-    vec3 col = mix(huaqingWake, foamCrest, clamp(crestThread * 0.82, 0.0, 0.88));
-    float a = (wakeWash * 0.22 + crestThread * 0.34) * endFade * pulse * vLimb;
+    vec3 col = mix(diluteWash, huaqingThread, clamp(hairlineCore * 0.88, 0.0, 0.92));
+    float a = (softWash * 0.14 + hairlineCore * 0.24) * endFade * pulse * vLimb;
     if (a < 0.005) discard;
     gl_FragColor = vec4(col, a);
   }
@@ -847,6 +1048,7 @@ const ZANG_LU_MIST_VERTEX = /* glsl */ `
   }
 `;
 
+// Elevated 3D '云烟流岚' Mountain-Waist Mist Ribbons (Parallax Shanshui Cloud Bands!)
 const ZANG_LU_MIST_FRAGMENT = /* glsl */ `
   precision highp float;
 
@@ -863,56 +1065,160 @@ const ZANG_LU_MIST_FRAGMENT = /* glsl */ `
   void main() {
     if (uShowInkMist < 0.01) discard;
     float ndotv = clamp(normalize(vViewNormal).z, 0.0, 1.0);
-    float mistLimb = smoothstep(0.05, 0.30, ndotv);
+    float mistLimb = smoothstep(0.06, 0.34, ndotv);
     if (mistLimb < 0.005) discard;
 
-    float windAngle = uMotion > 0.5 ? (-0.24 + uTime * 0.020) : -0.24;
+    float windAngle = uMotion > 0.5 ? (-0.24 + uTime * 0.018) : -0.24;
     float cw = cos(windAngle);
     float sw = sin(windAngle);
     vec3 mp = vec3(vLocalPos.x * cw + vLocalPos.z * sw, vLocalPos.y, -vLocalPos.x * sw + vLocalPos.z * cw);
 
-    float mFlow = fbm4(vec3(mp.x * 2.2, mp.y * 9.0, mp.z * 2.2));
-    float mSoft = fbm3(vec3(mp.x * 4.6 + 1.9, mp.y * 14.0 - 1.1, mp.z * 4.6 + 0.6));
-    float latGate = 1.0 - smoothstep(0.76, 0.94, abs(mp.y));
+    // Two counter-drifting torn Shanshui mist octaves ('23ag1 mistDrift')
+    float mFlow = fbm4(vec3(mp.x * 2.5, mp.y * 8.2, mp.z * 2.5));
+    float mTorn = fbm3(vec3(mp.x * 5.2 + 1.9, mp.y * 13.5 - 1.1, mp.z * 5.2 + 0.6));
+    float latGate = 1.0 - smoothstep(0.74, 0.92, abs(mp.y));
 
-    float mistBand = smoothstep(0.62, 0.89, mFlow * 0.72 + mSoft * 0.28);
-    float totA = clamp(mistBand * mistLimb * latGate * 0.14, 0.0, 0.14) * uShowInkMist;
+    float mistPatch = smoothstep(0.58, 0.86, mFlow * 0.68 + mTorn * 0.32);
+    float totA = clamp(mistPatch * mistLimb * latGate * 0.22, 0.0, 0.22) * uShowInkMist;
     if (totA < 0.006) discard;
 
-    vec3 paperMist = vec3(0.965, 0.957, 0.941);
-    gl_FragColor = vec4(paperMist, totA);
+    // Subtle dark mist-underbelly transitioning to luminous warm Xuan-paper cloud crest ('烘云托山')
+    vec3 mistUnder = vec3(0.875, 0.868, 0.852);
+    vec3 mistCrest = vec3(0.968, 0.960, 0.944);
+    vec3 col = mix(mistUnder, mistCrest, smoothstep(0.60, 0.88, mFlow));
+    gl_FragColor = vec4(col, totA);
   }
 `;
 
+// Re-Awakened 3D Curved Shanshui Mountain-Spine Strassmann '侧锋皴擦' Brush Ribbons!
+// Samples 'uWatercolorTex' live so every 13-station curved stroke hugs the exact +0.094 3D mountain crest!
 const RIDGE_BRUSH_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aCurveDir;
   attribute vec4 aMeta;
+
+  uniform sampler2D uWatercolorTex;
+  uniform float uWatercolorReady;
+
   varying vec2 vBrushUv;
   varying float vTone;
   varying float vAlpha;
   varying float vSeed;
+  varying float vLimbDepth;
+
+  vec2 unitToEquirectUv(vec3 gPos) {
+    // Convert globeGroup unit vector back to earthMesh (-PI/2 Y-rotated) equirectangular UV!
+    vec3 eLocal = normalize(vec3(gPos.z, gPos.y, -gPos.x));
+    float u = fract(atan(-eLocal.z, eLocal.x) / 6.28318531 + 0.5);
+    float v = clamp(asin(clamp(eLocal.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.001, 0.999);
+    return vec2(u, v);
+  }
+
   void main() {
     vBrushUv = uv;
+    float wScale = aMeta.x;
+    float elevMeta = aMeta.y;
     vTone = aMeta.z;
     vSeed = aMeta.w;
-    vAlpha = 0.0;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+
+    vec3 unitN = normalize(aNormal);
+    vec3 viewN = normalize(normalMatrix * unitN);
+    float ndotv = clamp(viewN.z, 0.0, 1.0);
+    vLimbDepth = smoothstep(0.42, 0.06, ndotv);
+
+    if (ndotv < 0.03 || uWatercolorReady < 0.25) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0;
+      return;
+    }
+
+    // Sample live 3D displacement so the brush ribbon crowns the true 3D mountain crest seamlessly!
+    vec2 eUv = unitToEquirectUv(unitN);
+    vec4 fc = texture2D(uWatercolorTex, eUv);
+    float sdf = fc.r - (128.0 / 255.0);
+    float ridge = max(elevMeta * 0.75, fc.g);
+    float shelf = smoothstep(0.0, 0.036, sdf);
+    float limbSmooth = 0.80 + 0.20 * smoothstep(0.01, 0.24, ndotv);
+    float disp = (shelf * 0.015 + pow(max(0.0, ridge), 1.02) * 0.094) * limbSmooth * uWatercolorReady;
+
+    vec3 crestPos = unitN * (1.18 + disp + 0.0036);
+    vec4 mvPos = modelViewMatrix * vec4(crestPos, 1.0);
+
+    vec3 mvTan = normalMatrix * aCurveDir;
+    float tLen = length(mvTan.xy);
+    vec2 dir2D = tLen > 0.001 ? (mvTan.xy / tLen) : vec2(1.0, 0.0);
+    vec2 perp2D = vec2(-dir2D.y, dir2D.x);
+
+    // Calligraphic '顿入 -> 兰叶腹 -> 鼠尾提锋' width profile ('23ag1/references/brush.md' §1)
+    float t = clamp(uv.x, 0.0, 1.0);
+    float entryPress = t < 0.14 ? (0.45 + (t / 0.14) * 0.55) : 1.0;
+    float exitLift = 1.0 - pow(max(0.0, (t - 0.14) / 0.86), 2.1) * 0.78;
+    float halfWid = 0.0054 * wScale * entryPress * exitLift;
+
+    mvPos.xy += perp2D * ((uv.y > 0.5 ? 1.0 : -1.0) * halfWid);
+    vAlpha = smoothstep(0.05, 0.28, ndotv) * uWatercolorReady * 0.64;
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
+// Strassmann 12-Bristle Side-Brush ('侧锋斧劈 / 折带皴', 'tipSide = 0.80') Fragment Shader!
 const RIDGE_BRUSH_FRAGMENT = /* glsl */ `
   precision highp float;
+
   varying vec2 vBrushUv;
   varying float vTone;
   varying float vAlpha;
   varying float vSeed;
+  varying float vLimbDepth;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float noise12(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+      mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
   void main() {
-    discard;
+    if (vAlpha < 0.005) discard;
+    float t = clamp(vBrushUv.x, 0.0, 1.0);
+    float v = clamp(vBrushUv.y, 0.0, 1.0);
+
+    // '侧锋' ('tipSide'): v -> 0 is the crisp dark brush tip along the ridge crest; v -> 1 is the frayed dry heel!
+    float tipCore = exp(-pow(v / 0.34, 1.8));
+    float heelWash = (1.0 - smoothstep(0.25, 1.0, v));
+
+    // 14 parallel wolf-hair bristles running along 't', progressively running dry ('飞白') toward exit & heel!
+    float bristleId = v * 14.0 + vSeed * 5.7;
+    float bristleNoise = noise12(vec2(t * 4.6 + vSeed * 3.1, bristleId));
+    float fineHair = 0.5 + 0.5 * sin(bristleId * 6.28318 + noise12(vec2(t * 8.0, v * 6.0)) * 2.2);
+    float dryThreshold = 0.18 + 0.52 * pow(t, 1.15) + 0.28 * v;
+    float hairInk = smoothstep(dryThreshold - 0.12, dryThreshold + 0.16, bristleNoise * 0.68 + fineHair * 0.32);
+
+    float endFeather = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.86, 1.0, t));
+    float strokeMask = clamp(tipCore * 0.85 + heelWash * 0.55, 0.0, 1.0) * hairInk * endFeather;
+
+    float a = strokeMask * vAlpha;
+    if (a < 0.008) discard;
+
+    // Charred pine-soot core ('焦墨') shifting gently toward antique '远山宿墨' at the distant horizon limb
+    vec3 nearInk = vec3(0.042 + vTone * 0.35, 0.046 + vTone * 0.35, 0.052 + vTone * 0.36);
+    vec3 limbInk = vec3(0.38, 0.42, 0.46);
+    vec3 col = mix(nearInk, limbInk, vLimbDepth * 0.58);
+    gl_FragColor = vec4(col, clamp(a, 0.0, 0.86));
   }
 `;
 
-// 4-Family 3D Particles: Coast (0), Mountain Dian-Tai & Mist (1), Golden Cities (2), Biome Snow/Grass/Sand (3)!
+// 4-Family 3D Particles: Coast Fei-Mo (0), Mountain Dian-Tai & Mist (1), Golden Cities (2), Biome Snow/Grass/Sand (3)!
 const SUMI_PARTICLE_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aTangent;
@@ -954,14 +1260,14 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
 
     float baseR = 1.18;
     float curR = length(position);
-    vec3 displaced = aNormal * mix(baseR * 1.004, curR, uWatercolorReady);
+    // Scale particle lift cleanly with the taller +0.094 3D mountain peaks
+    vec3 displaced = aNormal * mix(baseR * 1.004, curR * 1.004, uWatercolorReady);
 
     float windLift = 0.0;
     float emberLife = 1.0;
 
     if (uMotion > 0.5) {
       if (aKind > 2.5) {
-        // Family 3: Biome Spirits (drifting snow crystals, grassland malachite moss, desert sand dust)
         float isSnow = color.b > 0.85 ? 1.0 : 0.0;
         float driftAmp = 0.008 + 0.012 * isSnow;
         displaced += aTangent * (sin(uTime * 0.9 + aPhase) * driftAmp);
@@ -987,7 +1293,6 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
       emberLife = sin(staticRise * 3.14159265);
     }
 
-    // Upgraded 3D Cursor-Wind Vortex & Shimmer Lift!
     vec3 delta = aNormal - uCursorLocal;
     float cDist = length(delta);
     if (uCursorStrength > 0.004 && cDist < 0.42 && cDist > 0.0001) {
@@ -999,7 +1304,6 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
       windLift = falloff;
     }
 
-    // Upgraded 3D Click Shockwave Particle Levitation!
     vec3 clickPush = vec3(0.0);
     float clickBoost = evalClickWaveOnParticle(aNormal, clickPush);
     displaced += clickPush;
@@ -1007,32 +1311,34 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
     float frontFactor = smoothstep(-0.14, 0.36, ndotv);
     if (aKind > 2.5) {
       vColor = color;
-      vDepthAlpha = mix(0.12, color.b > 0.85 ? 0.92 : 0.82, frontFactor);
+      vDepthAlpha = mix(0.10, color.b > 0.85 ? 0.88 : 0.74, frontFactor);
     } else if (aKind > 1.5) {
       vColor = color;
       vDepthAlpha = (0.28 + 0.72 * pow(max(0.0, emberLife), 0.75)) * smoothstep(-0.02, 0.26, ndotv);
     } else if (aKind > 0.5 && aSize > 4.2) {
-      vColor = color;
-      vDepthAlpha = mix(0.04, 0.26, frontFactor);
+      // Soft mountain-waist Xuan mist vapor puff!
+      vColor = vec3(0.94, 0.932, 0.916);
+      vDepthAlpha = mix(0.03, 0.22, frontFactor);
     } else {
-      vColor = clamp(color, vec3(0.032), vec3(0.28));
-      vDepthAlpha = mix(0.06, aSize > 2.6 ? 0.88 : 0.78, frontFactor);
+      vColor = clamp(color, vec3(0.030), vec3(0.24));
+      vDepthAlpha = mix(0.06, aSize > 2.6 ? 0.86 : 0.76, frontFactor);
     }
 
     if (windLift + clickBoost > 0.02) {
-      float glowMix = clamp(windLift * 0.48 + clickBoost * 0.78, 0.0, 0.88);
-      vColor = mix(vColor, vec3(0.98, 0.84, 0.46), glowMix);
-      vDepthAlpha = min(1.0, vDepthAlpha + glowMix * 0.25);
+      float glowMix = clamp(windLift * 0.45 + clickBoost * 0.72, 0.0, 0.85);
+      vec3 highlightInk = aKind < 1.5 ? vec3(0.78, 0.24, 0.18) : vec3(0.96, 0.80, 0.40);
+      vColor = mix(vColor, highlightInk, glowMix * 0.65);
+      vDepthAlpha = min(1.0, vDepthAlpha + glowMix * 0.24);
     }
 
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    float kindScale = (aKind > 1.5 && aKind < 2.5) ? 1.82 : (aKind > 2.5 ? 1.24 : 1.0);
+    float kindScale = (aKind > 1.5 && aKind < 2.5) ? 1.76 : (aKind > 2.5 ? 1.18 : 1.0);
     gl_PointSize = aSize * kindScale * uPixelRatio * uScalePx * (mix(0.86, 1.14, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.34 * windLift + 0.46 * clickBoost);
   }
 `;
 
-// Dedicated 3D Click Fountain Burst Particles (点墨激澜 · 破空飞沫流金喷泉!)
+// Dedicated 3D Click '飞墨' Calligraphic Splatter & Starlight Fountain Burst!
 const CLICK_BURST_VERTEX = /* glsl */ `
   attribute vec3 aOrigin;
   attribute vec3 aVelocity;
@@ -1060,17 +1366,16 @@ const CLICK_BURST_VERTEX = /* glsl */ `
     vColor = color;
     vSeed = aBirth * 13.7 + aSize;
     float tNorm = age / 1.45;
-    // Ballistic 3D fountain arc above the clicked point with gentle spherical gravity pullback!
     vec3 upDir = normalize(aOrigin);
     vec3 pos = aOrigin + aVelocity * (age * (1.0 - 0.38 * tNorm)) - upDir * (0.14 * age * age);
 
     vec3 viewN = normalize(normalMatrix * upDir);
     float vis = smoothstep(-0.10, 0.22, viewN.z);
-    vAlpha = pow(1.0 - tNorm, 1.35) * vis * 0.94;
+    vAlpha = pow(1.0 - tNorm, 1.30) * vis * 0.94;
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.18 - 0.48 * tNorm);
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.22 - 0.46 * tNorm);
   }
 `;
 
@@ -1086,20 +1391,22 @@ const CLICK_BURST_FRAGMENT = /* glsl */ `
     vec2 p = gl_PointCoord - vec2(0.5);
     float d = length(p) * 2.0;
     if (d > 1.0) discard;
-    // Luminous core for golden/foam sparks, crisp organic droplet for ink splashes!
-    float isBright = (vColor.r + vColor.g) > 1.1 ? 1.0 : 0.0;
+    float isBright = (vColor.r + vColor.g) > 1.15 ? 1.0 : 0.0;
     if (isBright > 0.5) {
       float core = 1.0 - smoothstep(0.0, 0.38, d);
       float halo = exp(-d * 2.8) * (1.0 - d * d);
-      vec3 c = mix(vColor, vec3(1.0, 0.99, 0.95), core * 0.75);
+      vec3 c = mix(vColor, vec3(1.0, 0.99, 0.94), core * 0.72);
       gl_FragColor = vec4(c, clamp((halo * 0.9 + core * 0.8) * vAlpha, 0.0, 1.0));
     } else {
+      // Organic harmonic-deformed Sumi '飞墨' droplet with Bousseau dark capillary rim!
       float ang = atan(p.y, p.x);
-      float wob = 0.80 + 0.14 * sin(3.0 * ang + vSeed * 4.3) + 0.06 * cos(5.0 * ang - vSeed * 2.1);
+      float wob = 0.78 + 0.15 * sin(3.0 * ang + vSeed * 4.3) + 0.07 * cos(5.0 * ang - vSeed * 2.1);
       float nr = (d * 0.5) / (0.5 * wob);
       if (nr > 1.0) discard;
-      float edge = smoothstep(1.0, 0.30, nr);
-      gl_FragColor = vec4(vColor, edge * vAlpha);
+      float edge = smoothstep(1.0, 0.24, nr);
+      float capRim = smoothstep(0.52, 0.86, nr) * (1.0 - smoothstep(0.86, 1.0, nr));
+      vec3 inkC = vColor * (1.0 - capRim * 0.28);
+      gl_FragColor = vec4(inkC, edge * vAlpha);
     }
   }
 `;
@@ -1189,9 +1496,13 @@ const AURA_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
+// 3D-Terrain-Aware Sumi '宿墨点苔' Micro-Stipple Layer ('landPoints.visible = sceneRevealed')
 const LAND_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
+
+  uniform sampler2D uWatercolorTex;
+  uniform float uWatercolorReady;
   uniform float uPixelRatio;
   uniform float uScalePx;
   uniform float uTime;
@@ -1200,23 +1511,51 @@ const LAND_VERTEX_SHADER = /* glsl */ `
   uniform vec3 uCursorLocal;
   uniform vec3 uCursorVelLocal;
   uniform float uCursorStrength;
+
   varying vec3 vColor;
   varying float vDepthAlpha;
   varying float vSeed;
   varying float vSize;
   varying float vKind;
 
+  vec2 dirToEquirectUv(vec3 gDir) {
+    vec3 eLocal = normalize(vec3(gDir.z, gDir.y, -gDir.x));
+    float u = fract(atan(-eLocal.z, eLocal.x) / 6.28318531 + 0.5);
+    float v = clamp(asin(clamp(eLocal.y, -1.0, 1.0)) / 3.14159265 + 0.5, 0.001, 0.999);
+    return vec2(u, v);
+  }
+
   void main() {
     vColor = color;
     vKind = 0.0;
     vSeed = aPhase;
     vSize = aSize;
-    vec3 displaced = position;
+
     vec3 dir = length(position) > 0.0 ? normalize(position) : vec3(0.0, 1.0, 0.0);
+    vec3 viewNormal = normalize(normalMatrix * dir);
+    float ndotv = viewNormal.z;
+    // Mask out polar snowfields ('|y| > 0.84') so pristine '蛤粉留白' snow stays free of dark dust!
+    float snowFade = 1.0 - smoothstep(0.82, 0.91, abs(dir.y));
+
+    if (ndotv < 0.03 || snowFade < 0.02) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vDepthAlpha = 0.0;
+      return;
+    }
+
+    // Ride the exact +0.094 3D displaced mountain terrain!
+    vec2 eUv = dirToEquirectUv(dir);
+    vec4 fc = texture2D(uWatercolorTex, eUv);
+    float sdf = fc.r - (128.0 / 255.0);
+    float shelf = smoothstep(0.0, 0.036, sdf);
+    float limbSmooth = 0.80 + 0.20 * smoothstep(0.01, 0.24, clamp(ndotv, 0.0, 1.0));
+    float disp = (shelf * 0.015 + pow(max(0.0, fc.g), 1.02) * 0.094) * limbSmooth * uWatercolorReady;
+
+    vec3 displaced = dir * (1.18 + disp + 0.0035);
     float windLift = 0.0;
     if (uMotion > 0.5) {
-      float breathe = sin(uTime * 0.75 + aPhase) * 0.0024;
-      float scatter = (aSize > 2.6 || aPhase > 4.2) ? uDragEnergy * 0.020 * sin(aPhase * 3.1 + uTime * 2.2) : 0.0;
+      float breathe = sin(uTime * 0.75 + aPhase) * 0.0020;
+      float scatter = (aSize > 2.2 || aPhase > 4.2) ? uDragEnergy * 0.018 * sin(aPhase * 3.1 + uTime * 2.2) : 0.0;
       displaced += dir * (breathe + scatter);
     }
     vec3 delta = dir - uCursorLocal;
@@ -1225,16 +1564,16 @@ const LAND_VERTEX_SHADER = /* glsl */ `
       float falloff = pow(1.0 - cDist / 0.38, 1.5) * uCursorStrength;
       vec3 swirlDir = normalize(cross(dir, delta));
       vec3 pushDir = normalize(delta - dir * dot(delta, dir));
-      displaced += (swirlDir * 0.052 + pushDir * 0.030 + uCursorVelLocal * 0.055) * falloff;
-      displaced += dir * (0.030 * falloff);
+      displaced += (swirlDir * 0.050 + pushDir * 0.028 + uCursorVelLocal * 0.052) * falloff;
+      displaced += dir * (0.028 * falloff);
       windLift = falloff;
     }
+
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
-    vec3 viewNormal = normalize(normalMatrix * dir);
-    float frontFactor = smoothstep(0.04, 0.42, viewNormal.z);
-    vDepthAlpha = mix(0.0, aSize > 3.2 ? 0.78 : 0.68, frontFactor);
+    float frontFactor = smoothstep(0.06, 0.44, ndotv);
+    vDepthAlpha = mix(0.0, 0.46, frontFactor) * snowFade;
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.10, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0)) + 0.22 * windLift);
+    gl_PointSize = aSize * 0.92 * uPixelRatio * uScalePx * (mix(0.86, 1.08, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.22 * windLift);
   }
 `;
 
@@ -1249,7 +1588,6 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
     if (vDepthAlpha < 0.004) discard;
     vec2 p = gl_PointCoord - vec2(0.5);
     if (vKind > 2.5 && vColor.b > 0.85) {
-      // Soft glowing six-petal / frost-star snow crystal over snowfields & alpine peaks!
       float d = length(p) * 2.0;
       if (d > 1.0) discard;
       float ang = atan(p.y, p.x);
@@ -1281,16 +1619,16 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
     }
     float r = length(p);
     float ang = atan(p.y, p.x);
-    float wobAmp = smoothstep(2.6, 5.2, vSize);
-    float wobble = mix(0.96, 0.78 + 0.14 * sin(3.0 * ang + vSeed * 4.7) + 0.08 * cos(5.0 * ang - vSeed * 2.9), wobAmp);
+    float wobAmp = smoothstep(2.2, 5.0, vSize);
+    float wobble = mix(0.94, 0.76 + 0.15 * sin(3.0 * ang + vSeed * 4.7) + 0.09 * cos(5.0 * ang - vSeed * 2.9), wobAmp);
     float nr = r / (0.5 * wobble);
     if (nr > 1.0) discard;
 
     float feather = smoothstep(1.0, mix(0.18, 0.44, wobAmp), nr);
     vec3 col = vColor;
-    if (vSize > 2.6 && abs(vColor.r - vColor.b) < 0.03) {
-      float wetRim = smoothstep(0.52, 0.84, nr) * (1.0 - smoothstep(0.84, 1.0, nr));
-      col *= (1.0 - wetRim * 0.24);
+    if (vSize > 2.4 && abs(vColor.r - vColor.b) < 0.04) {
+      float wetRim = smoothstep(0.50, 0.84, nr) * (1.0 - smoothstep(0.84, 1.0, nr));
+      col *= (1.0 - wetRim * 0.28);
     }
     gl_FragColor = vec4(col, feather * vDepthAlpha);
   }
@@ -1458,11 +1796,11 @@ const WEATHER_VERTEX_SHADER = /* glsl */ `
     vec3 dir = length(pos) > 0.0 ? normalize(pos) : vec3(0.0, 1.0, 0.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float flicker = 0.65 + 0.35 * sin(uTime * 1.4 + aPhase);
-    vColor = vec3(0.84, 0.79, 0.70);
+    vColor = vec3(0.42, 0.44, 0.46);
     float rimBias = (1.0 - smoothstep(0.28, 0.56, viewNormal.z)) * smoothstep(0.06, 0.24, viewNormal.z);
-    vDepthAlpha = 0.004 * rimBias * flicker * uMistReveal;
+    vDepthAlpha = 0.014 * rimBias * flicker * uMistReveal;
     gl_Position = projectionMatrix * mvPos;
-    float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.55 : 1.0;
+    float rainBoost = abs(uWeatherMode - 2.0) < 0.2 ? 1.65 : 1.0;
     gl_PointSize = aSize * rainBoost * uPixelRatio * uScalePx;
   }
 `;
@@ -1839,7 +2177,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     );
 
     texLoader.load(
-      "/textures/earth-sumi-watercolor.webp?v=20261218-biomes-fx",
+      "/textures/earth-sumi-watercolor.webp?v=20261218-sumi-master",
       (tex) => {
         if (disposed) {
           tex.dispose();
@@ -2071,30 +2409,31 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         burstVels[idx * 3 + 2] = vz;
 
         const roll = p % 10;
-        if (roll < 4) {
-          // Luminous warm gold-ivory starlight sparks!
-          burstColors[idx * 3] = 0.99;
-          burstColors[idx * 3 + 1] = 0.86;
+        if (roll < 5) {
+          // Crisp charred pine-soot Fei-Mo calligraphy splatters (焦墨飞墨)!
+          const shade = Math.random() * 0.10;
+          burstColors[idx * 3] = 0.05 + shade;
+          burstColors[idx * 3 + 1] = 0.06 + shade;
+          burstColors[idx * 3 + 2] = 0.07 + shade;
+          burstSizes[idx] = 2.6 + Math.random() * 3.4;
+        } else if (roll < 8) {
+          // Luminous warm gold-ivory starlight sparks (流金星芒)!
+          burstColors[idx * 3] = 0.96;
+          burstColors[idx * 3 + 1] = 0.80;
+          burstColors[idx * 3 + 2] = 0.38;
+          burstSizes[idx] = 3.0 + Math.random() * 3.2;
+        } else if (roll === 8) {
+          // Song Huaqing mineral water droplet (花青水珠)!
+          burstColors[idx * 3] = 0.22;
+          burstColors[idx * 3 + 1] = 0.36;
           burstColors[idx * 3 + 2] = 0.44;
-          burstSizes[idx] = 3.2 + Math.random() * 3.4;
-        } else if (roll < 7) {
-          // Pure white sea-spray / snow-blossom droplets!
-          burstColors[idx * 3] = 0.97;
-          burstColors[idx * 3 + 1] = 0.99;
-          burstColors[idx * 3 + 2] = 0.98;
-          burstSizes[idx] = 2.6 + Math.random() * 2.8;
-        } else if (roll < 9) {
-          // Crisp charred-ink Fei-Mo calligraphy splatters!
-          burstColors[idx * 3] = 0.08;
-          burstColors[idx * 3 + 1] = 0.10;
-          burstColors[idx * 3 + 2] = 0.12;
-          burstSizes[idx] = 2.4 + Math.random() * 2.8;
+          burstSizes[idx] = 2.8 + Math.random() * 2.8;
         } else {
-          // Restrained vermilion cinnabar-seal spark accent!
-          burstColors[idx * 3] = 0.86;
-          burstColors[idx * 3 + 1] = 0.25;
-          burstColors[idx * 3 + 2] = 0.19;
-          burstSizes[idx] = 2.8 + Math.random() * 2.4;
+          // Restrained vermilion cinnabar-seal spark accent (朱砂飞点)!
+          burstColors[idx * 3] = 0.82;
+          burstColors[idx * 3 + 1] = 0.23;
+          burstColors[idx * 3 + 2] = 0.17;
+          burstSizes[idx] = 2.8 + Math.random() * 2.6;
         }
         burstBirths[idx] = clockTime;
       }
@@ -2143,7 +2482,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     const landMat = new THREE.ShaderMaterial({
       vertexShader: LAND_VERTEX_SHADER,
       fragmentShader: INK_FRAGMENT_SHADER,
-      uniforms: sharedUniforms,
+      uniforms: earthUniforms,
       vertexColors: true,
       transparent: true,
       depthWrite: false,
@@ -2467,7 +2806,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       earthUniforms.uShowInkMist.value = showInkMistRef.current ? mistEase : 0.0;
       zangLuMistMesh.visible = showInkMistRef.current && sceneRevealed && mistEase > 0.005;
-      ridgeBrushMesh.visible = false;
+      ridgeBrushMesh.visible = sceneRevealed;
       oceanRibbonMesh.visible = sceneRevealed;
       oceanCurrentPoints.visible = sceneRevealed;
       sumiParticlePoints.visible = sceneRevealed;
