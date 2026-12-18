@@ -18,6 +18,8 @@ import {
   buildInkCalligraphySplashes,
   buildInkCloudMistParticles,
   buildInkLandParticles,
+  buildOceanCurrentParticles,
+  buildOceanCurrentRibbons,
   buildRouteARidgeStrokes,
   buildRouteASumiParticles,
   buildWeatherParticles,
@@ -149,7 +151,6 @@ const GLSL_NOISE_3D = /* glsl */ `
   }
 `;
 
-// Layer 1: Sculptural Song-Dynasty Pine-Soot Shanshui Watercolor Earth (3D topographic relief + capillary rings + zero continent fog)
 const GLSL_SCREEN_PAPER_2D = /* glsl */ `
   float hash21(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -179,7 +180,6 @@ const GLSL_SCREEN_PAPER_2D = /* glsl */ `
     return v / 0.875;
   }
 
-  // Silky stationary screen-space Xuan-paper mulberry fibre field (smooth 16-45px long fibers, ZERO 1px Nyquist white pinholes!)
   float xuanScreenFiber(vec2 scrPx) {
     float ang = fbm2(scrPx * 0.008) * 6.2831853;
     float ca = cos(ang);
@@ -192,15 +192,47 @@ const GLSL_SCREEN_PAPER_2D = /* glsl */ `
 `;
 
 const EARTH_SURFACE_VERTEX = /* glsl */ `
+  uniform sampler2D uWatercolorTex;
+  uniform float uWatercolorReady;
+
   varying vec2 vUv;
   varying vec3 vViewNormal;
+  varying vec3 vViewPos;
   varying vec3 vLocalPos;
+  varying float vDisp;
+
+  vec2 wrapUvV(vec2 u) {
+    return vec2(fract(u.x), clamp(u.y, 0.001, 0.999));
+  }
 
   void main() {
     vUv = uv;
     vLocalPos = normalize(position);
-    vViewNormal = normalize(normalMatrix * normal);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec3 viewN0 = normalize(normalMatrix * normal);
+    float ndv = clamp(viewN0.z, 0.0, 1.0);
+
+    // 5-tap Nyquist-prefiltered elevation envelope prevents low-poly sawtooth spikes on the grazing limb
+    // while keeping ocean strictly at sea level (disp = 0) and sculpting majestic 3D mountain silhouettes!
+    vec4 fc = texture2D(uWatercolorTex, wrapUvV(uv));
+    vec4 fe = texture2D(uWatercolorTex, wrapUvV(uv + vec2(0.0046, 0.0)));
+    vec4 fw = texture2D(uWatercolorTex, wrapUvV(uv - vec2(0.0046, 0.0)));
+    vec4 fn = texture2D(uWatercolorTex, wrapUvV(uv + vec2(0.0, 0.0046)));
+    vec4 fs = texture2D(uWatercolorTex, wrapUvV(uv - vec2(0.0, 0.0046)));
+    vec4 fAvg = fc * 0.36 + (fe + fw + fn + fs) * 0.16;
+
+    float sdfAvg = fAvg.r - (128.0 / 255.0);
+    float ridgeAvg = fAvg.g;
+    // Ocean stays at exact 1.000R sea level (shelf = 0 for sdfAvg <= 0), so 1.0058R ocean currents are never buried!
+    float shelf = smoothstep(0.0, 0.036, sdfAvg);
+    float limbSmooth = 0.42 + 0.58 * smoothstep(0.04, 0.32, ndv);
+
+    float disp = (shelf * 0.012 + pow(max(0.0, ridgeAvg), 1.10) * 0.052) * limbSmooth * uWatercolorReady;
+    vDisp = disp;
+    vec3 displaced = position + normal * disp;
+    vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
+    vViewPos = mvPos.xyz;
+    vViewNormal = viewN0;
+    gl_Position = projectionMatrix * mvPos;
   }
 `;
 
@@ -221,7 +253,9 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
 
   varying vec2 vUv;
   varying vec3 vViewNormal;
+  varying vec3 vViewPos;
   varying vec3 vLocalPos;
+  varying float vDisp;
 
   ${GLSL_NOISE_3D}
   ${GLSL_SCREEN_PAPER_2D}
@@ -231,13 +265,11 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   }
 
   void main() {
-    vec3 viewDir = normalize(vViewNormal);
-    vec3 keyLight = normalize(vec3(-0.52, 0.48, 0.71));
-    float ndotl = clamp(dot(viewDir, keyLight) * 0.5 + 0.5, 0.0, 1.0);
-    float ndotv = clamp(viewDir.z, 0.0, 1.0);
+    vec3 smoothN = normalize(vViewNormal);
+    vec3 keyLight = normalize(vec3(-0.60, 0.50, 0.62));
+    float ndotv = clamp(smoothN.z, 0.0, 1.0);
     float fresnel = pow(1.0 - ndotv, 2.1);
 
-    // Stationary 2D screen-space Xuan-paper fibers (paper stays fixed while the 3D ink globe rotates!)
     vec2 scrPx = gl_FragCoord.xy / max(1.0, uPixelRatio);
     float scrFiber = xuanScreenFiber(scrPx);
 
@@ -245,90 +277,150 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float washFbm = fbm3(vLocalPos * 4.8 + vec3(drift));
     float dryBrushFbm = fbm3(vLocalPos * 18.0 * vec3(1.36, 0.86, 1.22) + vec3(-0.7, 1.3, 0.4));
 
-    // Hand-painted wet coastline micro-wobble + live cursor ink ripple
     vec2 wob = vec2(
       fbm2(scrPx * 0.018) - 0.5,
       fbm2(scrPx * 0.018 + vec2(5.1, -3.7)) - 0.5
-    ) * vec2(0.0015, 0.0012);
+    ) * vec2(0.0013, 0.0010);
 
     vec3 globePos = vec3(-vLocalPos.z, vLocalPos.y, vLocalPos.x);
     float cursorDist = distance(globePos, uCursorLocal);
-    float cursorRipple = uCursorStrength * exp(-cursorDist * 7.5);
+    float cursorRipple = uCursorStrength * exp(-cursorDist * 6.5);
     if (cursorRipple > 0.005) {
-      float ripWave = sin(cursorDist * 40.0 - uTime * 5.0);
+      float ripWave = sin(cursorDist * 44.0 - uTime * 5.4);
       wob += vec2(ripWave, -ripWave) * (0.0015 * cursorRipple);
     }
 
     vec2 suv = wrapEquirect(vUv + wob);
     vec4 f0 = texture2D(uWatercolorTex, suv);
-    vec4 fFar = (
-      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0028, 0.0))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0028, 0.0))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, 0.0022))) +
-      texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, 0.0022)))
-    ) * 0.25;
+    vec4 fE = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0018, 0.0)));
+    vec4 fW = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0018, 0.0)));
+    vec4 fN = texture2D(uWatercolorTex, wrapEquirect(suv + vec2(0.0, 0.0018)));
+    vec4 fS = texture2D(uWatercolorTex, wrapEquirect(suv - vec2(0.0, 0.0018)));
+    vec4 fFar = (fE + fW + fN + fS) * 0.25;
 
     float sdf = f0.r - (128.0 / 255.0);
     float ridge = f0.g;
-    float wet = f0.b;
-    float wetFar = fFar.b;
+    float dualB = f0.b;
+    float dualBFar = fFar.b;
     float sdfFar = fFar.r - (128.0 / 255.0);
 
-    // Resolution-independent screen-space fwidth(sdf) wet coastline (razor-crisp even at Act-03 1.65x zoom!)
-    float fw = clamp(fwidth(sdf), 0.0022, 0.022);
-    float organicEdge = (washFbm - 0.5) * 0.018 + (scrFiber - 0.5) * 0.006;
-    float hiLandMask = smoothstep(-fw * 1.35, fw * 1.45, sdf + organicEdge);
+    float fw = clamp(fwidth(sdf), 0.0020, 0.022);
+    float organicEdge = (washFbm - 0.5) * 0.014 + (scrFiber - 0.5) * 0.005;
+    float hiLandMask = smoothstep(-fw * 1.25, fw * 1.35, sdf + organicEdge);
 
-    // Frame-0 procedural land mask fallback (high-contrast V1 Sumi-e from the very first millisecond!)
     float baseLand = texture2D(uBaseLandTex, wrapEquirect(vUv)).r;
     float fbLandMask = smoothstep(0.26, 0.66, baseLand + (washFbm - 0.5) * 0.20 + (dryBrushFbm - 0.5) * 0.08);
     float landMask = mix(fbLandMask, hiLandMask, uWatercolorReady);
 
-    // Luminous warm Xuan-paper oceans (留白) melting seamlessly into #F5F3EF rice paper at outer limb (zero grey ball ring!)
-    vec3 oceanLight = vec3(0.968, 0.961, 0.945);
-    vec3 oceanShadow = vec3(0.924, 0.916, 0.898);
-    vec3 oceanCol = mix(oceanShadow, oceanLight, smoothstep(0.12, 0.88, ndotl));
-    oceanCol = mix(oceanCol, vec3(0.865, 0.852, 0.826), clamp((washFbm - 0.44) * 0.14, 0.0, 0.10));
-    oceanCol += (scrFiber - 0.5) * 0.016;
+    float fbRidge = clamp(ridged4(vLocalPos * 5.0 + vec3(0.4, -0.3, 0.7)) * 0.75, 0.0, 0.95);
+    float effRidge = mix(fbRidge, ridge, uWatercolorReady);
+    float effWet = mix(washFbm, dualB, uWatercolorReady);
 
-    // V1's Iconic Five-Tone Deep Velvety Sumi-e Ink Continents (墨分五色: 焦/浓/重/淡/飞白)
-    // Upgraded with Bousseau capillary wet-puddle rims & valley-carved Tibet/mountain spines (zero flat black oval!)
+    // ── 1. MIKKELSEN SCREEN-SPACE COTANGENT 3D TOPOGRAPHIC & OCEAN-SWELL NORMAL ──
+    float flowT = uMotion > 0.5 ? uTime * 0.06 : 0.0;
+    float seaSwell = fbm3(vLocalPos * 8.2 + vec3(flowT, -flowT * 0.5, flowT * 0.6));
+    float heightField = landMask * (0.18 + effRidge * 0.86) + (1.0 - landMask) * (dualB * 0.11 + seaSwell * 0.04);
+    vec3 dpdx = dFdx(vViewPos);
+    vec3 dpdy = dFdy(vViewPos);
+    float dhdx = dFdx(heightField);
+    float dhdy = dFdy(heightField);
+    vec3 r1 = cross(dpdy, smoothN);
+    vec3 r2 = cross(smoothN, dpdx);
+    float det = dot(dpdx, r1);
+    float bumpAmp = mix(0.016, 0.106, landMask);
+    vec3 surfGrad = sign(det) * (dhdx * r1 + dhdy * r2);
+    vec3 terrainN = normalize(abs(det) * smoothN - bumpAmp * surfGrad);
+
+    float ndotlSmooth = clamp(dot(smoothN, keyLight) * 0.5 + 0.5, 0.0, 1.0);
+    float ndotlTerrain = clamp(dot(terrainN, keyLight) * 0.5 + 0.5, 0.0, 1.0);
+    float reliefShade = clamp(dot(terrainN, keyLight) - dot(smoothN, keyLight), -0.68, 0.68);
+
+    // ── 2. SONG-DYNASTY SHUI-TU (马远《水图》· 苍青水墨) LIVING OCEAN ──
+    float offDist = max(0.0, -sdf);
+    float shelfHalo = exp(-offDist * 8.5) * uWatercolorReady;
+    float midSea = exp(-offDist * 2.8) * uWatercolorReady;
+
+    vec3 deepSeaCol   = vec3(0.832, 0.844, 0.838); // 远洋深海苍墨水韵
+    vec3 sunlitSeaCol = vec3(0.928, 0.928, 0.914); // 受光海面宣纸玉色
+    vec3 shelfJadeCol = vec3(0.744, 0.778, 0.768); // 近岸大陆架茶青墨玉水晕
+    vec3 abyssCol     = vec3(0.772, 0.794, 0.790); // 海沟与洋盆深水墨韵
+
+    vec3 oceanCol = mix(deepSeaCol, sunlitSeaCol, smoothstep(0.08, 0.86, ndotlSmooth));
+    // Bathymetric ocean basins, mid-ocean ridges & subtropical gyres
+    float abyssMask = clamp((0.54 - dualB) * 1.15, 0.0, 0.58) * uWatercolorReady;
+    oceanCol = mix(oceanCol, abyssCol, abyssMask);
+    oceanCol = mix(oceanCol, shelfJadeCol, shelfHalo * 0.78 + midSea * 0.22);
+
+    // Concentric Song-dynasty broken coastal water-contour rings (宋画水口等深断续波纹!)
+    float ringCoord = offDist * 136.0 - (uMotion > 0.5 ? uTime * 0.58 : 0.0) + (washFbm - 0.5) * 2.8;
+    float ringLine = pow(max(0.0, cos(ringCoord)), 13.0);
+    float ringMask = smoothstep(0.30, 0.68, fbm3(vLocalPos * 14.5 + vec3(0.0, uTime * 0.03, 0.0)));
+    float coastalRipples = ringLine * ringMask * exp(-offDist * 11.8) * smoothstep(0.002, 0.011, offDist) * uWatercolorReady;
+    oceanCol = mix(oceanCol, vec3(0.35, 0.41, 0.42), coastalRipples * 0.58);
+
+    // Soft directional Song Shui-Tu open-sea swell wash (sweeping planetary wave bands, zero closed o-loops!)
+    float gyrePhase = dualB * 38.0 - (uMotion > 0.5 ? uTime * 0.36 : 0.0) + (seaSwell - 0.5) * 2.4;
+    float gyreCrest = pow(max(0.0, cos(gyrePhase)), 10.0);
+    float gyreBreak = smoothstep(0.48, 0.82, seaSwell) * smoothstep(0.03, 0.14, offDist) * uWatercolorReady;
+    oceanCol = mix(oceanCol, vec3(0.58, 0.63, 0.63), gyreCrest * gyreBreak * 0.18);
+
+    // Sunlit water-swell highlights & raking specular sheen
+    float seaCaustic = smoothstep(0.58, 0.86, seaSwell) * (0.35 + 0.65 * shelfHalo) * ndotlSmooth * uWatercolorReady;
+    oceanCol += vec3(0.030, 0.030, 0.026) * seaCaustic;
+
+    if (cursorRipple > 0.006 && landMask < 0.5) {
+      float pondRing = pow(max(0.0, cos(cursorDist * 68.0 - uTime * 7.2)), 11.0) * cursorRipple;
+      oceanCol = mix(oceanCol, vec3(0.30, 0.36, 0.37), pondRing * 0.56);
+    }
+
+    vec3 halfVec = normalize(keyLight + vec3(0.0, 0.0, 1.0));
+    float waterSpec = pow(max(0.0, dot(terrainN, halfVec)), 20.0);
+    oceanCol += vec3(0.048, 0.046, 0.040) * waterSpec;
+    oceanCol += (scrFiber - 0.5) * 0.018;
+
+    // ── 3. SCULPTURAL 3D FIVE-TONE SUMI-E CONTINENTS + RAKING RELIEF LIGHTING ──
     float hiCoastRim = exp(-abs(sdf) / max(0.016, fw * 2.6)) * hiLandMask;
     float fbCoastRim = smoothstep(0.16, 0.46, baseLand) * (1.0 - smoothstep(0.56, 0.88, baseLand));
     float coastRim = mix(fbCoastRim, hiCoastRim, uWatercolorReady);
 
-    float puddleRim = max(0.0, wet - wetFar) * 3.4 + max(0.0, sdfFar - sdf) * 1.6 * hiLandMask;
-    float fbRidge = clamp(ridged4(vLocalPos * 5.0 + vec3(0.4, -0.3, 0.7)) * 0.75, 0.0, 0.95);
-    float effRidge = mix(fbRidge, ridge, uWatercolorReady);
-    float effWet = mix(washFbm, wet, uWatercolorReady);
+    // 3D coastal cliff drop-shadow cast onto the adjacent shallow sea!
+    float cliffShadow = exp(-offDist * 34.0) * clamp(-dot(smoothN.xy, vec2(-0.6, 0.6)), 0.0, 1.0) * uWatercolorReady;
+    oceanCol = mix(oceanCol, vec3(0.44, 0.48, 0.48), cliffShadow * 0.40);
 
-    vec3 charredInk = vec3(0.036, 0.039, 0.045); // 焦墨 (#090A0C)
-    vec3 richSumi   = vec3(0.104, 0.110, 0.122); // 浓墨 (#1A1C1F)
-    vec3 midWash    = vec3(0.248, 0.256, 0.274); // 重墨 (#3F4146)
-    vec3 diluteAsh  = vec3(0.535, 0.544, 0.560); // 淡墨 (#888B8F)
-    vec3 paperTooth = vec3(0.842, 0.828, 0.802); // 宣纸飞白
+    float puddleRim = max(0.0, dualB - dualBFar) * 3.4 + max(0.0, sdfFar - sdf) * 1.6 * hiLandMask;
 
-    vec3 landCol = mix(diluteAsh, midWash, smoothstep(0.16, 0.66, effWet * 0.60 + effRidge * 0.48));
-    landCol = mix(landCol, richSumi, clamp(effRidge * 0.58 + effWet * 0.28 + puddleRim * 0.48, 0.0, 0.88));
+    vec3 charredInk  = vec3(0.032, 0.035, 0.041); // 焦墨 (#08090A)
+    vec3 richSumi    = vec3(0.100, 0.106, 0.118); // 浓墨 (#191B1E)
+    vec3 midWash     = vec3(0.248, 0.256, 0.274); // 重墨 (#3F4146)
+    vec3 diluteAsh   = vec3(0.540, 0.550, 0.566); // 淡墨 (#8A8C90)
+    vec3 ridgeCrest  = vec3(0.815, 0.800, 0.768); // 受光山脊矿石飞白高光
+    vec3 paperTooth  = vec3(0.842, 0.828, 0.802);
+
+    vec3 landCol = mix(diluteAsh, midWash, smoothstep(0.16, 0.66, effWet * 0.58 + effRidge * 0.48));
+    landCol = mix(landCol, richSumi, clamp(effRidge * 0.56 + effWet * 0.26 + puddleRim * 0.46, 0.0, 0.88));
+    float canyonShadow = max(0.0, -reliefShade) * 0.92;
     landCol = mix(
       landCol,
       charredInk,
-      clamp(coastRim * 0.84 + pow(effRidge, 1.48) * 0.62 + puddleRim * 0.42 + (1.0 - ndotl) * 0.16, 0.0, 0.95)
+      clamp(coastRim * 0.82 + pow(effRidge, 1.40) * 0.58 + canyonShadow + puddleRim * 0.38 + (1.0 - ndotlTerrain) * 0.18, 0.0, 0.96)
     );
 
-    // Stationary screen-space Xuan-paper flying-white tooth across flat interior plains & basins
+    // Sunlit NW 3D mountain slopes catch warm Xuan gallery raking light
+    float sunlitRidge = max(0.0, reliefShade) * smoothstep(0.16, 0.70, effRidge);
+    landCol = mix(landCol, ridgeCrest, clamp(sunlitRidge * 1.28, 0.0, 0.62));
+
     float flyWhiteMask =
       (1.0 - smoothstep(0.16, 0.48, effRidge)) *
       smoothstep(0.56, 0.86, dryBrushFbm * 0.58 + scrFiber * 0.42);
-    landCol = mix(landCol, paperTooth, flyWhiteMask * 0.32);
+    landCol = mix(landCol, paperTooth, flyWhiteMask * 0.28);
 
     vec3 surfaceCol = mix(oceanCol, landCol, landMask);
 
-    // Gentle rice-paper limb mist blend
-    vec3 rimCol = mix(vec3(0.960, 0.952, 0.936), vec3(0.76, 0.745, 0.72), landMask * 0.22);
-    surfaceCol = mix(surfaceCol, rimCol, fresnel * 0.38);
+    vec3 xuanPaperBg = vec3(0.961, 0.953, 0.937); // Exact #F5F3EF rice-paper seamless melt at ocean limb!
+    vec3 rimCol = mix(xuanPaperBg, vec3(0.76, 0.745, 0.72), landMask * 0.22);
+    surfaceCol = mix(surfaceCol, rimCol, mix(smoothstep(0.48, 0.08, ndotv), fresnel * 0.28, landMask));
 
-    // V1's Crisp Shimmering Golden-Ivory Metropolitan Constellations (流金微星, NoColorSpace linear earth-night.webp!)
+    // Shimmering Golden-Ivory Metropolitan Constellations nestled in valleys & coasts
     vec3 nightSample = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
     float cityRaw = nightSample.r * 0.74 + nightSample.g * 0.26;
     float bakedCity = clamp((f0.a - (128.0 / 255.0)) / (127.0 / 255.0), 0.0, 1.0) * uWatercolorReady;
@@ -339,16 +431,206 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.96 * twinkle, 0.0, 0.97));
     surfaceCol += cityGold * pow(max(0.0, city), 1.05) * 0.84 * twinkle;
 
-    // Organic FBM-dissolving sphere silhouette rim (soft warm center volume, zero hard grey circle in Pacific!)
-    float oceanAlpha = smoothstep(0.20, 0.70, ndotv) * (0.28 + 0.12 * washFbm);
-    float rimBreak = smoothstep(0.04, 0.30, ndotv + (dryBrushFbm - 0.5) * 0.22);
-    float landAlpha = 0.97 * rimBreak;
-    float finalAlpha = clamp(mix(oceanAlpha, landAlpha, landMask), 0.0, 0.97);
+    // Visible Song celadon-ink ocean basin inside the globe, dissolving organically into #F5F3EF paper with ZERO grey ball border!
+    float oceanRimMelt = smoothstep(0.18, 0.58, ndotv + (washFbm - 0.5) * 0.28);
+    float oceanAlpha = oceanRimMelt * (0.82 + 0.14 * shelfHalo + 0.03 * washFbm);
+    float rimBreak = smoothstep(0.04, 0.28, ndotv + (dryBrushFbm - 0.5) * 0.22);
+    float landAlpha = 0.98 * rimBreak;
+    float finalAlpha = clamp(mix(oceanAlpha, landAlpha, landMask), 0.0, 0.98);
     gl_FragColor = vec4(surfaceCol, finalAlpha);
   }
 `;
 
-// Subtle Gossamer Song-Scroll Zang-Lu (藏露) Mist Shell (max alpha 0.15 -> NEVER washes out dark Sumi continents!)
+// Stratum 1: Coast-Hugging Bezier Ocean-Current Comet Droplets (Kuroshio, South China Sea, Gulf Stream & Gyres!)
+const OCEAN_CURRENT_VERTEX = /* glsl */ `
+  attribute vec3 aP0;
+  attribute vec3 aP1;
+  attribute vec3 aP2;
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aSpeed;
+
+  uniform float uPixelRatio;
+  uniform float uScalePx;
+  uniform float uTime;
+  uniform float uMotion;
+  uniform float uDragEnergy;
+  uniform vec3 uCursorLocal;
+  uniform vec3 uCursorVelLocal;
+  uniform float uCursorStrength;
+
+  varying vec3 vColor;
+  varying vec2 vDir2D;
+  varying float vAlpha;
+  varying float vTau;
+
+  void main() {
+    vColor = color;
+    float tau = uMotion > 0.5 ? fract(aPhase + uTime * aSpeed) : aPhase;
+    vTau = tau;
+    float omt = 1.0 - tau;
+
+    vec3 curvePos = omt * omt * aP0 + 2.0 * omt * tau * aP1 + tau * tau * aP2;
+    vec3 curveVel = 2.0 * omt * (aP1 - aP0) + 2.0 * tau * (aP2 - aP1);
+
+    float rTarget = length(aP0);
+    vec3 unitN = normalize(curvePos);
+    vec3 pos = unitN * rTarget;
+
+    vec3 viewN = normalize(normalMatrix * unitN);
+    float ndotv = viewN.z;
+    if (ndotv < 0.04) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0;
+      vDir2D = vec2(1.0, 0.0);
+      return;
+    }
+
+    float wakeBoost = 0.0;
+    if (uMotion > 0.5 && uCursorStrength > 0.004) {
+      vec3 delta = unitN - uCursorLocal;
+      float cDist = length(delta);
+      if (cDist < 0.36 && cDist > 0.0001) {
+        float falloff = pow(1.0 - cDist / 0.36, 1.5) * uCursorStrength;
+        vec3 swirl = normalize(cross(unitN, delta));
+        pos += (swirl * 0.038 + uCursorVelLocal * 0.045) * falloff;
+        curveVel += (swirl * 0.18 + uCursorVelLocal * 0.22) * falloff;
+        wakeBoost = falloff;
+      }
+    }
+
+    vec3 mvVel = normalMatrix * curveVel;
+    float vLen = length(mvVel.xy);
+    // PointCoord y points down in screen space while view y points up -> negate y for exact screen alignment!
+    vDir2D = vLen > 0.0001 ? normalize(vec2(mvVel.x, -mvVel.y)) : vec2(1.0, 0.0);
+
+    float lifeFade = sin(tau * 3.14159265);
+    float limbFade = smoothstep(0.05, 0.30, ndotv);
+    vAlpha = (0.56 + 0.26 * wakeBoost + 0.14 * uDragEnergy) * pow(max(0.0, lifeFade), 0.62) * limbFade;
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = aSize * 1.45 * uPixelRatio * uScalePx * (0.88 + 0.26 * lifeFade + 0.25 * wakeBoost);
+  }
+`;
+
+const OCEAN_CURRENT_FRAGMENT = /* glsl */ `
+  precision highp float;
+
+  varying vec3 vColor;
+  varying vec2 vDir2D;
+  varying float vAlpha;
+  varying float vTau;
+
+  void main() {
+    if (vAlpha < 0.005) discard;
+    vec2 p = gl_PointCoord - vec2(0.5);
+    vec2 perp = vec2(-vDir2D.y, vDir2D.x);
+
+    // Calligraphic comet water-droplet: crisp rounded head (+vDir2D) & graceful tapered wake (-vDir2D)!
+    float rawAlong = dot(p, vDir2D);
+    float rawAcross = dot(p, perp);
+    float alongNorm = rawAlong > 0.0 ? (rawAlong / 0.22) : (rawAlong / 0.46);
+    float tailPinch = rawAlong < 0.0 ? mix(1.0, 2.2, clamp(-rawAlong / 0.46, 0.0, 1.0)) : 1.0;
+    float acrossNorm = (rawAcross * tailPinch) / 0.16;
+
+    float d2 = alongNorm * alongNorm + acrossNorm * acrossNorm;
+    if (d2 > 1.0) discard;
+    float d = sqrt(d2);
+    float headCore = rawAlong > -0.05 ? exp(-d * 2.2) : exp(-d * 2.8);
+    float feather = (1.0 - d2) * headCore;
+    float a = clamp(vAlpha * feather * 1.35, 0.0, 0.92);
+    if (a < 0.006) discard;
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
+
+// Coast-Hugging 3D Ocean-Current Silk Ribbons (820 sweeping Kuroshio, South China Sea, Gulf Stream & Gyre streamlines!)
+const OCEAN_RIBBON_VERTEX = /* glsl */ `
+  attribute vec3 aNormal;
+  attribute vec3 aCurveDir;
+  attribute vec4 aMeta; // (speed, phase, isWarm, wScale)
+
+  uniform float uTime;
+  uniform float uMotion;
+  uniform vec3 uCursorLocal;
+  uniform float uCursorStrength;
+
+  varying vec2 vUvR;
+  varying float vSpeed;
+  varying float vPhase;
+  varying float vWarm;
+  varying float vLimb;
+
+  void main() {
+    vUvR = uv;
+    vSpeed = aMeta.x;
+    vPhase = aMeta.y;
+    vWarm = aMeta.z;
+    float wScale = aMeta.w;
+
+    vec3 viewN = normalize(normalMatrix * aNormal);
+    float ndotv = viewN.z;
+    vLimb = smoothstep(0.08, 0.36, ndotv);
+
+    vec3 pos = position;
+    if (uMotion > 0.5 && uCursorStrength > 0.004) {
+      float cDist = distance(aNormal, uCursorLocal);
+      if (cDist < 0.36) {
+        float w = pow(1.0 - cDist / 0.36, 1.5) * uCursorStrength;
+        vec3 bitan = normalize(cross(aNormal, aCurveDir));
+        pos += bitan * (sin(uTime * 5.0 + vPhase * 6.28 + uv.x * 5.0) * 0.014 * w);
+      }
+    }
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    vec3 mvTan = normalMatrix * aCurveDir;
+    float tLen = length(mvTan.xy);
+    vec2 dir2D = tLen > 0.001 ? (mvTan.xy / tLen) : vec2(1.0, 0.0);
+    vec2 perp2D = vec2(-dir2D.y, dir2D.x);
+
+    float taper = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
+    // ~2.7px view-space calligraphic water-silk width so currents read clearly across all hemispheres!
+    float halfWid = 0.0046 * wScale * (0.25 + 0.75 * taper);
+    mvPos.xy += perp2D * ((uv.y > 0.5 ? 1.0 : -1.0) * halfWid);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const OCEAN_RIBBON_FRAGMENT = /* glsl */ `
+  precision highp float;
+
+  uniform float uTime;
+  uniform float uMotion;
+
+  varying vec2 vUvR;
+  varying float vSpeed;
+  varying float vPhase;
+  varying float vWarm;
+  varying float vLimb;
+
+  void main() {
+    if (vLimb < 0.005) discard;
+    float t = vUvR.x;
+    float v = vUvR.y;
+    float crossFade = pow(sin(clamp(v, 0.0, 1.0) * 3.14159265), 1.35);
+    float endFade = sin(clamp(t, 0.0, 1.0) * 3.14159265);
+
+    // Continuous traveling current wave gliding smoothly along the streamline!
+    float flowWave = uMotion > 0.5 ? fract(t - uTime * vSpeed + vPhase) : fract(t + vPhase);
+    float pulse = 0.34 + 0.66 * pow(sin(flowWave * 3.14159265), 2.0);
+
+    vec3 celadonSilk = vec3(0.28, 0.36, 0.38); // 宋画苍青水墨丝线
+    vec3 goldenGlint = vec3(0.76, 0.58, 0.25); // 浮光跃金暖流丝线
+    vec3 col = mix(celadonSilk, goldenGlint, vWarm * 0.85);
+
+    float a = 0.44 * crossFade * endFade * pulse * vLimb;
+    if (a < 0.005) discard;
+    gl_FragColor = vec4(col, a);
+  }
+`;
+
+// Subtle Gossamer Song-Scroll Zang-Lu (藏露) Mist Shell hovering above 3D foothills (1.046R)
 const ZANG_LU_MIST_VERTEX = /* glsl */ `
   varying vec3 vViewNormal;
   varying vec3 vLocalPos;
@@ -425,12 +707,13 @@ const RIDGE_BRUSH_FRAGMENT = /* glsl */ `
   }
 `;
 
-// Precision Coastline Sediment & Escaping Perimeter Fei-Mo Ink Droplets with Live 3D Cursor-Wind Vortex!
+// Stratum 2-4: Clustered Coastal Headland Plumes (0), 3D Mountain Dian-Tai + Mist Vapor (1) & Ascending Golden City Embers (2)!
 const SUMI_PARTICLE_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aTangent;
   attribute float aSize;
   attribute float aPhase;
+  attribute float aKind;
 
   uniform float uPixelRatio;
   uniform float uScalePx;
@@ -446,50 +729,87 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
   varying float vDepthAlpha;
   varying float vSeed;
   varying float vSize;
+  varying float vKind;
 
   void main() {
     vSeed = aPhase;
+    vKind = aKind;
     vSize = aSize;
     vec3 viewN = normalize(normalMatrix * aNormal);
     float ndotv = viewN.z;
 
-    if (ndotv < -0.22) {
+    if (ndotv < -0.14) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vDepthAlpha = 0.0;
       vColor = color;
       return;
     }
 
-    vec3 displaced = position;
-    float windLift = 0.0;
-    if (uMotion > 0.5) {
-      float breathe = sin(uTime * 0.78 + aPhase) * 0.0024;
-      displaced += aNormal * breathe;
-      displaced += aTangent * (uDragEnergy * 0.024 * sin(aPhase * 2.3 + uTime * 2.3));
+    float baseR = 1.18;
+    float curR = length(position);
+    vec3 displaced = aNormal * mix(baseR * 1.004, curR, uWatercolorReady);
 
-      vec3 delta = normalize(position) - uCursorLocal;
+    float windLift = 0.0;
+    float emberLife = 1.0;
+
+    if (uMotion > 0.5) {
+      if (aKind > 1.5) {
+        // Family 2: Volumetric 3D Ascending Golden-Ivory Metropolitan Starlight Embers (流金星火立体升腾!)
+        float rise = fract(uTime * 0.18 + aPhase * 0.159155);
+        displaced += aNormal * (0.010 + rise * 0.074);
+        displaced += aTangent * (sin(uTime * 1.5 + aPhase) * 0.011 * rise);
+        emberLife = sin(rise * 3.14159265);
+      } else if (aKind > 0.5) {
+        // Family 1: Elevated 3D Mountain-Crest Dian-Tai & Floating Mountain-Mist Vapor
+        float isMist = aSize > 4.2 ? 1.0 : 0.0;
+        float hover = sin(uTime * (0.85 - 0.35 * isMist) + aPhase) * (0.0055 + 0.008 * isMist);
+        displaced += aNormal * hover + aTangent * (cos(uTime * 0.65 + aPhase) * (0.006 + 0.012 * isMist));
+      } else {
+        // Family 0: Clustered Windward Headland & Archipelago Mother-Child Droplets
+        displaced += aNormal * (sin(uTime * 0.78 + aPhase) * 0.0024);
+        displaced += aTangent * (sin(uTime * 0.62 + aPhase) * 0.0035);
+      }
+
+      displaced += aTangent * (uDragEnergy * 0.026 * sin(aPhase * 2.3 + uTime * 2.3));
+
+      vec3 delta = aNormal - uCursorLocal;
       float cDist = length(delta);
       if (uCursorStrength > 0.004 && cDist < 0.38 && cDist > 0.0001) {
         float falloff = pow(1.0 - cDist / 0.38, 1.55) * uCursorStrength;
         vec3 swirlDir = normalize(cross(aNormal, delta));
         vec3 pushDir = normalize(delta - aNormal * dot(delta, aNormal));
-        displaced += (swirlDir * 0.050 + pushDir * 0.030 + uCursorVelLocal * 0.055) * falloff;
-        displaced += aNormal * (0.026 * falloff);
+        displaced += (swirlDir * 0.054 + pushDir * 0.034 + uCursorVelLocal * 0.058) * falloff;
+        displaced += aNormal * (0.032 * falloff);
         windLift = falloff;
       }
+    } else if (aKind > 1.5) {
+      // Static reduced-motion 3D vertical constellation stagger
+      float staticRise = fract(aPhase * 0.159155);
+      displaced += aNormal * (0.010 + staticRise * 0.070);
+      emberLife = sin(staticRise * 3.14159265);
     }
 
-    float frontFactor = smoothstep(-0.22, 0.38, ndotv);
-    vColor = clamp(color, vec3(0.035), vec3(0.28));
-    vDepthAlpha = mix(0.06, aSize > 2.8 ? 0.88 : 0.78, frontFactor);
+    float frontFactor = smoothstep(-0.14, 0.36, ndotv);
+    if (aKind > 1.5) {
+      vColor = color;
+      vDepthAlpha = (0.28 + 0.72 * pow(max(0.0, emberLife), 0.75)) * smoothstep(-0.02, 0.26, ndotv);
+    } else if (aKind > 0.5 && aSize > 4.2) {
+      // Soft translucent 3D mountain-mist vapor puff hovering over peaks
+      vColor = color;
+      vDepthAlpha = mix(0.04, 0.26, frontFactor);
+    } else {
+      vColor = clamp(color, vec3(0.032), vec3(0.28));
+      vDepthAlpha = mix(0.06, aSize > 2.6 ? 0.88 : 0.78, frontFactor);
+    }
 
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.10, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.16 * windLift);
+    float kindScale = aKind > 1.5 ? 1.82 : 1.0;
+    gl_PointSize = aSize * kindScale * uPixelRatio * uScalePx * (mix(0.86, 1.14, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.22 * windLift);
   }
 `;
 
-// Layer 2: Elevated Drifting Xuan-Paper Cloud Crest Veil (no dark grey blanket)
+// Layer 2: Elevated Drifting Xuan-Paper Cloud Crest Veil
 const CLOUD_VERTEX_SHADER = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vViewNormal;
@@ -526,7 +846,6 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
     float c1 = texture2D(uCloudTex, uvPrimary).r;
     float c2 = texture2D(uCloudTex, uvDetail).r;
     float swirl = fbm3(vLocalPos * 6.2 + vec3(drift * 6.0));
-    // Proper high threshold matching earth-clouds.webp distribution (mean=0.70, p90=0.92)
     float cloudDensity = smoothstep(
       0.66,
       0.94,
@@ -546,7 +865,7 @@ const CLOUD_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-// Layer 3: Sculptural BackSide Atmospheric Ink-Mist Rim Aura (FBM-modulated, zero uniform halo line)
+// Layer 3: Sculptural BackSide Atmospheric Ink-Mist Rim Aura
 const AURA_VERTEX_SHADER = /* glsl */ `
   varying vec3 vViewNormal;
   varying vec3 vLocalPos;
@@ -577,7 +896,7 @@ const AURA_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-// Layer 4: Multi-Scale Sumi-e Coastline & Rim-Dissolution Stipple Shell
+// Layer 4: Interior Continental Ink-Dust Micro-Granulation Shell
 const LAND_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -593,17 +912,19 @@ const LAND_VERTEX_SHADER = /* glsl */ `
   varying float vDepthAlpha;
   varying float vSeed;
   varying float vSize;
+  varying float vKind;
 
   void main() {
     vColor = color;
+    vKind = 0.0;
     vSeed = aPhase;
     vSize = aSize;
     vec3 displaced = position;
     vec3 dir = length(position) > 0.0 ? normalize(position) : vec3(0.0, 1.0, 0.0);
     float windLift = 0.0;
     if (uMotion > 0.5) {
-      float breathe = sin(uTime * 0.75 + aPhase) * 0.0028;
-      float scatter = (aSize > 2.6 || aPhase > 4.2) ? uDragEnergy * 0.022 * sin(aPhase * 3.1 + uTime * 2.2) : 0.0;
+      float breathe = sin(uTime * 0.75 + aPhase) * 0.0024;
+      float scatter = (aSize > 2.6 || aPhase > 4.2) ? uDragEnergy * 0.020 * sin(aPhase * 3.1 + uTime * 2.2) : 0.0;
       displaced += dir * (breathe + scatter);
 
       vec3 delta = dir - uCursorLocal;
@@ -619,26 +940,48 @@ const LAND_VERTEX_SHADER = /* glsl */ `
     }
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
-    // V1's expressive coastline & rim-dissolution Sumi-e ink droplets around the entire globe perimeter!
-    float frontFactor = smoothstep(-0.26, 0.40, viewNormal.z);
-    vDepthAlpha = mix(0.06, aSize > 3.2 ? 0.90 : 0.84, frontFactor);
+    // Fade cleanly before the horizon limb so random uniform land stipples don't turn into noisy outer rim dust!
+    float frontFactor = smoothstep(0.04, 0.42, viewNormal.z);
+    vDepthAlpha = mix(0.0, aSize > 3.2 ? 0.78 : 0.68, frontFactor);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.12, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0)) + 0.15 * windLift);
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.10, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0)) + 0.15 * windLift);
   }
 `;
 
-// Organic Irregular Hand-Flicked Sumi-e Ink Droplet Shader with Wet-Edge Capillary Rim
+// Organic Irregular Hand-Flicked Sumi-e Ink Droplet, Mountain Mist Puff & Golden Starlight Shader
 const INK_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vColor;
   varying float vDepthAlpha;
   varying float vSeed;
   varying float vSize;
+  varying float vKind;
 
   void main() {
+    if (vDepthAlpha < 0.004) discard;
     vec2 p = gl_PointCoord - vec2(0.5);
+    if (vKind > 1.5) {
+      // Luminous radial star-glow for volumetric 3D ascending golden-ivory metropolitan embers!
+      float d = length(p) * 2.0;
+      if (d > 1.0) discard;
+      float core = 1.0 - smoothstep(0.0, 0.34, d);
+      float halo = exp(-d * 3.1) * (1.0 - d * d);
+      vec3 starCol = mix(vColor, vec3(1.0, 0.992, 0.95), core * 0.90);
+      gl_FragColor = vec4(starCol, clamp((halo * 0.92 + core * 0.78) * vDepthAlpha, 0.0, 1.0));
+      return;
+    }
+    if (vKind > 0.5 && vSize > 4.2) {
+      // Soft painterly 3D mountain-mist vapor puff (山岚墨烟) hovering above 3D peaks!
+      float r = length(p);
+      float ang = atan(p.y, p.x);
+      float mistWob = 0.76 + 0.15 * sin(2.0 * ang + vSeed * 3.7) + 0.09 * cos(3.0 * ang - vSeed * 2.3);
+      float nr = r / (0.5 * mistWob);
+      if (nr > 1.0) discard;
+      float vapor = pow(1.0 - nr, 1.55);
+      gl_FragColor = vec4(vColor, vapor * vDepthAlpha);
+      return;
+    }
     float r = length(p);
     float ang = atan(p.y, p.x);
-    // Attenuate angular irregularity on tiny stipples (1.0..2.8px) so sub-3px grains stay soft round ink stipple, not triangles!
     float wobAmp = smoothstep(2.6, 5.2, vSize);
     float wobble = mix(0.96, 0.78 + 0.14 * sin(3.0 * ang + vSeed * 4.7) + 0.08 * cos(5.0 * ang - vSeed * 2.9), wobAmp);
     float nr = r / (0.5 * wobble);
@@ -646,7 +989,6 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
 
     float feather = smoothstep(1.0, mix(0.18, 0.44, wobAmp), nr);
     vec3 col = vColor;
-    // Capillary wet-edge pigment accumulation for dark ink droplets (not bright golden pinpoints)
     if (vSize > 2.6 && (vColor.r - vColor.b) < 0.03) {
       float wetRim = smoothstep(0.52, 0.84, nr) * (1.0 - smoothstep(0.84, 1.0, nr));
       col *= (1.0 - wetRim * 0.24);
@@ -707,7 +1049,7 @@ const MIST_FRAGMENT_SHADER = /* glsl */ `
   }
 `;
 
-// Layer 5: Kinetic Splashed-Ink Streams & Billowing Rim Wash Plumes
+// Layer 5: Kinetic Calligraphic Orbital Fei-Mo Streams & Soft Wash Plumes
 const SPLASH_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -731,18 +1073,17 @@ const SPLASH_VERTEX_SHADER = /* glsl */ `
     vec3 pos = position;
     if (uMotion > 0.5) {
       float driftWave = sin(uTime * aSpeed + aPhase);
-      pos += aTangent * (driftWave * (0.034 + uDragEnergy * 0.032));
+      pos += aTangent * (driftWave * (0.036 + uDragEnergy * 0.034));
       pos += normalize(pos) * (cos(uTime * aSpeed * 0.7 + aPhase) * (0.012 + uDragEnergy * 0.016));
     }
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     float twinkle = uMotion > 0.5 ? (0.84 + 0.16 * sin(uTime * 1.4 + aPhase)) : 1.0;
-    // Museum-still at rest (zero dust clutter on #F5F3EF paper); gently awakens flicked Fei-Mo (飞墨) droplets on hand drag!
     if (aSize > 6.8) {
-      vAlpha = (0.11 + uDragEnergy * 0.08) * twinkle * (0.35 + 0.65 * uMistReveal);
+      vAlpha = (0.12 + uDragEnergy * 0.08) * twinkle * (0.35 + 0.65 * uMistReveal);
     } else if (aSize > 2.9) {
-      vAlpha = (0.68 + uDragEnergy * 0.18) * twinkle * (0.45 + 0.55 * uMistReveal);
+      vAlpha = (0.64 + uDragEnergy * 0.20) * twinkle * (0.45 + 0.55 * uMistReveal);
     } else {
-      vAlpha = (0.54 + uDragEnergy * 0.18) * twinkle * (0.45 + 0.55 * uMistReveal);
+      vAlpha = (0.46 + uDragEnergy * 0.18) * twinkle * (0.45 + 0.55 * uMistReveal);
     }
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = aSize * uPixelRatio * uScalePx * (1.0 + uDragEnergy * 0.22);
@@ -761,7 +1102,6 @@ const SPLASH_FRAGMENT_SHADER = /* glsl */ `
     float ang = atan(p.y, p.x);
 
     if (vSize > 6.8) {
-      // Painterly multi-lobe Sumi-e ink-smoke wash blot
       float blotWobble = 0.72 + 0.17 * sin(2.0 * ang + vSeed * 3.9) + 0.11 * cos(3.0 * ang - vSeed * 2.1);
       float nr = r / (0.5 * blotWobble);
       if (nr > 1.0) discard;
@@ -770,7 +1110,6 @@ const SPLASH_FRAGMENT_SHADER = /* glsl */ `
       return;
     }
 
-    // Attenuate angular distortion on small grains (< 2.8px) so tiny droplets stay silky organic dots
     float wobAmp = smoothstep(2.4, 5.2, vSize);
     float dropWobble = mix(0.96, 0.76 + 0.16 * sin(3.0 * ang + vSeed * 5.3) + 0.08 * cos(5.0 * ang - vSeed * 3.1), wobAmp);
     float nr = r / (0.5 * dropWobble);
@@ -841,7 +1180,6 @@ const WEATHER_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     vec2 p = gl_PointCoord - vec2(0.5);
     if (abs(uWeatherMode - 2.0) < 0.2) {
-      // Diagonal Sumi-e ink rain needle (-16 deg)
       float s = -0.275;
       float c = 0.961;
       vec2 pr = mat2(c, -s, s, c) * p;
@@ -1004,7 +1342,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
   const onTetherProjectRef = useRef(onTetherProject);
   onTetherProjectRef.current = onTetherProject;
 
-  // Frame heroically on East Asia / APAC curvature at load matching the reference showcase
   const initialRot = useMemo(() => computeTargetRotation(14, 115), []);
   const rotRef = useRef({ x: initialRot.rotX, y: initialRot.rotY });
   const targetRotRef = useRef<{ x: number; y: number } | null>(null);
@@ -1113,7 +1450,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       uCursorStrength: { value: 0.0 },
     };
 
-    // Procedural smoothed 240x120 base landmass DataTexture renders real continents on Frame 0
     const baseLandTex = new THREE.DataTexture(
       buildBaseLandTextureData(),
       ATLAS_WIDTH,
@@ -1180,7 +1516,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       activateEarthCore();
     }, 7500);
 
-    // Stage 1: Load 2048x1024 hand-painted Song watercolor equirectangular atlas BEFORE revealing canvas (zero post-load shift!)
     onLoadStateChangeRef.current?.("textures", 68);
     texLoader.load(
       "/textures/earth-night.webp",
@@ -1202,7 +1537,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     );
 
     texLoader.load(
-      "/textures/earth-sumi-watercolor.webp?v=20261218-v1reborn",
+      "/textures/earth-sumi-watercolor.webp?v=20261218-3docean",
       (tex) => {
         if (disposed) {
           tex.dispose();
@@ -1232,8 +1567,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       }
     );
 
-    // 1. Route A Layer 1: Live Screen-Space Xuan-Paper + SDF Bousseau Wet-Wash Sphere (renderOrder = 1)
-    const earthGeo = new THREE.SphereGeometry(globeRadius, 128, 84);
+    // 1. Sculptural 320x208 3D Relief + Song Shui-Tu Ocean Sphere (renderOrder = 1)
+    const earthGeo = new THREE.SphereGeometry(globeRadius, 320, 208);
     const earthMat = new THREE.ShaderMaterial({
       vertexShader: EARTH_SURFACE_VERTEX,
       fragmentShader: EARTH_SURFACE_FRAGMENT,
@@ -1247,8 +1582,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     earthMesh.renderOrder = 1;
     globeGroup.add(earthMesh);
 
-    // 1b. Route A Layer 4: Independent 1.034R Parallax Zang-Lu (藏露) Drifting Mist Shell (renderOrder = 2, veils foothills)
-    const zangLuMistGeo = new THREE.SphereGeometry(globeRadius * 1.034, 72, 48);
+    // 1b. Independent 1.046R Parallax Zang-Lu (藏露) Drifting Mist Shell (renderOrder = 2)
+    const zangLuMistGeo = new THREE.SphereGeometry(globeRadius * 1.046, 72, 48);
     const zangLuMistMat = new THREE.ShaderMaterial({
       vertexShader: ZANG_LU_MIST_VERTEX,
       fragmentShader: ZANG_LU_MIST_FRAGMENT,
@@ -1261,8 +1596,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     zangLuMistMesh.renderOrder = 2;
     globeGroup.add(zangLuMistMesh);
 
-    // 1c. Route A Layer 2: Zero-Crossing 13-Station Curved 3D Spherical You-Si / Pi-Ma Mountain Streamlines (renderOrder = 3)
-    const strokeInstanceBudget = budget.tier === "compact" ? 280 : 430;
+    // 1c. Legacy Ridge Streamline Geometry buffer (inactive mesh kept clean for tests/disposal)
+    const strokeInstanceBudget = budget.tier === "compact" ? 200 : 240;
     const ridgeStrokeData = buildRouteARidgeStrokes(strokeInstanceBudget, globeRadius);
     const ridgeBrushGeo = new THREE.BufferGeometry();
     ridgeBrushGeo.setAttribute("position", new THREE.BufferAttribute(ridgeStrokeData.positions, 3));
@@ -1285,8 +1620,55 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     ridgeBrushMesh.renderOrder = 3;
     globeGroup.add(ridgeBrushMesh);
 
-    // 1d. Route A Layer 3: Curated Dark Pine-Soot Dian-Tai Archipelago & Crest Particles (renderOrder = 4)
-    const sumiParticleBudget = budget.tier === "compact" ? 1800 : budget.tier === "balanced" ? 2600 : 3200;
+    // 1c-ocean. Sweeping Coast-Hugging 3D Ocean-Current Silk Ribbons + Comet Water-Droplets (renderOrder = 2)
+    const oceanArcBudget = budget.tier === "compact" ? 460 : budget.tier === "balanced" ? 660 : 820;
+    const oceanRibbonData = buildOceanCurrentRibbons(oceanArcBudget, globeRadius);
+    const oceanRibbonGeo = new THREE.BufferGeometry();
+    oceanRibbonGeo.setAttribute("position", new THREE.BufferAttribute(oceanRibbonData.positions, 3));
+    oceanRibbonGeo.setAttribute("aNormal", new THREE.BufferAttribute(oceanRibbonData.normals, 3));
+    oceanRibbonGeo.setAttribute("aCurveDir", new THREE.BufferAttribute(oceanRibbonData.curveDirs, 3));
+    oceanRibbonGeo.setAttribute("uv", new THREE.BufferAttribute(oceanRibbonData.uvs, 2));
+    oceanRibbonGeo.setAttribute("aMeta", new THREE.BufferAttribute(oceanRibbonData.metas, 4));
+    oceanRibbonGeo.setIndex(new THREE.BufferAttribute(oceanRibbonData.indices, 1));
+    const oceanRibbonMat = new THREE.ShaderMaterial({
+      vertexShader: OCEAN_RIBBON_VERTEX,
+      fragmentShader: OCEAN_RIBBON_FRAGMENT,
+      uniforms: earthUniforms,
+      side: THREE.DoubleSide,
+      transparent: true,
+      depthWrite: false,
+    });
+    const oceanRibbonMesh = new THREE.Mesh(oceanRibbonGeo, oceanRibbonMat);
+    oceanRibbonMesh.frustumCulled = false;
+    oceanRibbonMesh.renderOrder = 2;
+    globeGroup.add(oceanRibbonMesh);
+
+    const oceanPartData = buildOceanCurrentParticles(oceanArcBudget, 3, globeRadius);
+    const oceanCurrentGeo = new THREE.BufferGeometry();
+    oceanCurrentGeo.setAttribute("position", new THREE.BufferAttribute(oceanPartData.positions, 3));
+    oceanCurrentGeo.setAttribute("aP0", new THREE.BufferAttribute(oceanPartData.p0s, 3));
+    oceanCurrentGeo.setAttribute("aP1", new THREE.BufferAttribute(oceanPartData.p1s, 3));
+    oceanCurrentGeo.setAttribute("aP2", new THREE.BufferAttribute(oceanPartData.p2s, 3));
+    oceanCurrentGeo.setAttribute("color", new THREE.BufferAttribute(oceanPartData.colors, 3));
+    oceanCurrentGeo.setAttribute("aSize", new THREE.BufferAttribute(oceanPartData.sizes, 1));
+    oceanCurrentGeo.setAttribute("aPhase", new THREE.BufferAttribute(oceanPartData.phases, 1));
+    oceanCurrentGeo.setAttribute("aSpeed", new THREE.BufferAttribute(oceanPartData.speeds, 1));
+
+    const oceanCurrentMat = new THREE.ShaderMaterial({
+      vertexShader: OCEAN_CURRENT_VERTEX,
+      fragmentShader: OCEAN_CURRENT_FRAGMENT,
+      uniforms: earthUniforms,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    });
+    const oceanCurrentPoints = new THREE.Points(oceanCurrentGeo, oceanCurrentMat);
+    oceanCurrentPoints.frustumCulled = false;
+    oceanCurrentPoints.renderOrder = 3;
+    globeGroup.add(oceanCurrentPoints);
+
+    // 1d. 3D-Terrain-Matched Clustered Headland Droplets, Mountain Mist/Motes & Ascending Golden City Embers (renderOrder = 4)
+    const sumiParticleBudget = budget.tier === "compact" ? 2600 : budget.tier === "balanced" ? 3600 : 4600;
     const sumiPartData = buildRouteASumiParticles(sumiParticleBudget, globeRadius);
     const sumiParticleGeo = new THREE.BufferGeometry();
     sumiParticleGeo.setAttribute("position", new THREE.BufferAttribute(sumiPartData.positions, 3));
@@ -1295,6 +1677,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     sumiParticleGeo.setAttribute("color", new THREE.BufferAttribute(sumiPartData.colors, 3));
     sumiParticleGeo.setAttribute("aSize", new THREE.BufferAttribute(sumiPartData.sizes, 1));
     sumiParticleGeo.setAttribute("aPhase", new THREE.BufferAttribute(sumiPartData.phases, 1));
+    sumiParticleGeo.setAttribute("aKind", new THREE.BufferAttribute(sumiPartData.kinds, 1));
 
     const sumiParticleMat = new THREE.ShaderMaterial({
       vertexShader: SUMI_PARTICLE_VERTEX,
@@ -1308,7 +1691,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     sumiParticlePoints.renderOrder = 4;
     globeGroup.add(sumiParticlePoints);
 
-    // 2. Layer 2: Swirling Sumi-e Cloud & Cyclone Mist Shell (deferred reveal)
+    // 2. Layer 2: Cloud Shell
     const cloudGeo = new THREE.SphereGeometry(globeRadius * 1.018, 72, 48);
     const cloudMat = new THREE.ShaderMaterial({
       vertexShader: CLOUD_VERTEX_SHADER,
@@ -1322,7 +1705,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     cloudMesh.visible = false;
     globeGroup.add(cloudMesh);
 
-    // 3. Layer 3: Sculptural BackSide Atmospheric Porcelain-Ink Rim Aura (deferred reveal)
+    // 3. Layer 3: Atmospheric Rim Aura
     const auraGeo = new THREE.SphereGeometry(globeRadius * 1.088, 64, 48);
     const auraMat = new THREE.ShaderMaterial({
       vertexShader: AURA_VERTEX_SHADER,
@@ -1338,7 +1721,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     auraMesh.visible = false;
     globeGroup.add(auraMesh);
 
-    // 4. Layer 4: High-Density Coastline & Ridge Ink-Dust Stipple Shell
+    // 4. Layer 4: Interior Continental Ink-Dust Micro-Granulation Shell
     const landData = buildInkLandParticles(budget.grainCount, globeRadius);
     const landGeo = new THREE.BufferGeometry();
     landGeo.setAttribute("position", new THREE.BufferAttribute(landData.positions, 3));
@@ -1358,7 +1741,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     landPoints.visible = false;
     globeGroup.add(landPoints);
 
-    // 4b. Delicate Swirling Ink Mist Wisps
+    // 4b. Swirling Ink Mist Wisps
     const mistData = buildInkCloudMistParticles(budget.mistCount, globeRadius);
     const mistGeo = new THREE.BufferGeometry();
     mistGeo.setAttribute("position", new THREE.BufferAttribute(mistData.positions, 3));
@@ -1379,7 +1762,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     mistPoints.visible = false;
     globeGroup.add(mistPoints);
 
-    // 5. Layer 5a: Flowing Calligraphic Ink Ribbons + 5 Whisper-Thin Orbital Hairlines (deferred reveal)
+    // 5. Layer 5a: Flowing Calligraphic Orbital Ink Ribbons + 5 Whisper-Thin Orbital Hairlines
     const splashGroup = new THREE.Group();
     splashGroup.visible = false;
     const splashData = buildInkCalligraphySplashes(budget.splashCount, globeRadius);
@@ -1506,7 +1889,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       const v = latLngToVector3(
         hub.coordinates.lat,
         hub.coordinates.lng,
-        globeRadius * 1.022
+        globeRadius * 1.050
       );
       hubVecs.set(hub.id, v);
       hubPosArr[idx * 3] = v.x;
@@ -1586,7 +1969,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         basePose.globeScale = 1.0;
         basePose.splashScale = 0.96;
       } else {
-        // Monumental ~82% viewport height globe on widescreen, scaling down cleanly on narrower laptops
         const aspectClamp = Math.min(1.0, Math.max(0.76, aspect / 1.5));
         const desktopScale = 1.12 * aspectClamp;
         basePose.isMobile = false;
@@ -1680,6 +2062,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       earthUniforms.uShowInkMist.value = showInkMistRef.current ? mistEase : 0.0;
       zangLuMistMesh.visible = showInkMistRef.current && sceneRevealed && mistEase > 0.005;
       ridgeBrushMesh.visible = false;
+      oceanRibbonMesh.visible = sceneRevealed;
+      oceanCurrentPoints.visible = sceneRevealed;
       sumiParticlePoints.visible = sceneRevealed;
       cloudMesh.visible = false;
       landPoints.visible = sceneRevealed;
@@ -1688,7 +2072,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       auraMesh.visible = false;
       weatherPoints.visible = showWeatherRef.current && mistEase > 0.005;
 
-      // Smoothly relax 3D cursor-wind strength & tangential velocity impulse
       const cEase = 1 - Math.exp(-9.0 * dt);
       cursorStrengthRef.current += (cursorStrengthTargetRef.current - cursorStrengthRef.current) * cEase;
       cursorStrengthTargetRef.current *= Math.exp(-2.6 * dt);
@@ -1697,7 +2080,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       sharedUniforms.uCursorVelLocal.value.copy(cursorVelLocalRef.current);
       sharedUniforms.uCursorStrength.value = reducedMotion ? 0.0 : cursorStrengthRef.current;
       for (const lMat of orbitLineMats) {
-        lMat.opacity = showInkMistRef.current ? 0.042 : 0.0;
+        lMat.opacity = showInkMistRef.current ? 0.046 : 0.0;
       }
       arcGroup.visible = showConnectionsRef.current && sceneRevealed;
 
@@ -1771,7 +2154,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       globeGroup.rotation.y = rotRef.current.y;
       globeGroup.updateMatrixWorld();
 
-      // Gentle cursor parallax on orbital calligraphy curves
       if (!reducedMotion) {
         const pxTarget = cursorParallaxRef.current.x * 0.08;
         const pyTarget = cursorParallaxRef.current.y * 0.06;
@@ -1782,7 +2164,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
           (pyTarget - splashGroup.rotation.x) * Math.min(1, dt * 4.5);
       }
 
-      // Highlight geodesic arcs connected to active hub + glide golden pulses along curves
       if (showConnectionsRef.current) {
         for (const aObj of arcObjects) {
           const hot =
@@ -1920,7 +2301,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         if (!tCoords || !sceneRevealed) {
           onTetherProjectRef.current({ x: 0, y: 0, facing: -1, visible: false });
         } else {
-          const tVec = latLngToVector3(tCoords.lat, tCoords.lng, globeRadius * 1.022);
+          const tVec = latLngToVector3(tCoords.lat, tCoords.lng, globeRadius * 1.050);
           normTmp.copy(tVec).normalize().applyEuler(globeGroup.rotation);
           const tFacing = normTmp.z;
           projTmp.copy(tVec).applyMatrix4(globeGroup.matrixWorld).project(camera);
@@ -2015,7 +2396,6 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
         cursorParallaxRef.current = { x: ndcX, y: -ndcY };
 
-        // Project pointer ray onto the 3D globe sphere in local coordinates for live cursor-wind particle swirl!
         if (!reducedMotion) {
           const rayOrigin = camera.position;
           const rayDir = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera).sub(rayOrigin).normalize();
@@ -2144,6 +2524,10 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       zangLuMistMat.dispose();
       ridgeBrushGeo.dispose();
       ridgeBrushMat.dispose();
+      oceanRibbonGeo.dispose();
+      oceanRibbonMat.dispose();
+      oceanCurrentGeo.dispose();
+      oceanCurrentMat.dispose();
       sumiParticleGeo.dispose();
       sumiParticleMat.dispose();
       cloudGeo.dispose();
