@@ -479,10 +479,9 @@ export function buildInkLandParticles(
     let rgb: number[];
     let sz: number;
 
-    if (lat < -60) {
-      // Polar frost-ivory stipples on Antarctica
-      rgb = paleTea;
-      sz = 0.80 + rng() * 0.70;
+    if (lat < -58 || lat > 63) {
+      rgb = ivoryPinpoint;
+      sz = 0.78 + rng() * 0.68;
     } else if (isCoast && Math.abs(lat) < 48 && speck < 0.04) {
       rgb = ivoryPinpoint;
       sz = 1.05 + rng() * 0.85;
@@ -1068,6 +1067,13 @@ export function buildRouteARidgeStrokes(
   };
 }
 
+/**
+ * Builds 4-Family 3D-Elevation-Matched Particles:
+ * - kind 0: Clustered coastal headland & archipelago mother-child Sumi droplets
+ * - kind 1: Elevated 3D mountain-crest Dian-Tai accents + floating mountain-mist vapor puffs
+ * - kind 2: Volumetric ascending golden-ivory metropolitan & 6-hub starlight embers
+ * - kind 3: Biome Spirit Motes (drifting frost-white snow crystals, grassland Song malachite moss dots, Gobi ash-sand dust)
+ */
 export function buildRouteASumiParticles(
   maxParticles = SUMI_INK_PARTICLE_COUNT,
   radius = 1.18
@@ -1138,7 +1144,29 @@ export function buildRouteASumiParticles(
     tangents[i * 3 + 2] = tz;
 
     kinds[i] = kind;
-    if (kind === 2) {
+    if (kind === 3) {
+      if (tnNorm > 0.70) {
+        // Frost-white drifting snow crystal over Antarctica, Greenland, Siberia & Alpine Snowcaps!
+        colors[i * 3] = 0.955;
+        colors[i * 3 + 1] = 0.972;
+        colors[i * 3 + 2] = 0.985;
+        sizes[i] = 1.75 + szNorm * 2.15;
+      } else if (tnNorm > 0.35) {
+        // Song Qianli-Jiangshan malachite & meadow-green Dian-Tai moss accent!
+        const gVar = (tnNorm - 0.35) / 0.35;
+        colors[i * 3] = 0.25 + 0.14 * gVar;
+        colors[i * 3 + 1] = 0.50 + 0.15 * gVar;
+        colors[i * 3 + 2] = 0.30 + 0.10 * gVar;
+        sizes[i] = 1.85 + szNorm * 2.25;
+      } else {
+        // Weathered Gobi / Sahara ash-sand dust mote!
+        const dVar = tnNorm / 0.35;
+        colors[i * 3] = 0.62 + 0.12 * dVar;
+        colors[i * 3 + 1] = 0.60 + 0.11 * dVar;
+        colors[i * 3 + 2] = 0.55 + 0.09 * dVar;
+        sizes[i] = 1.55 + szNorm * 2.05;
+      }
+    } else if (kind === 2) {
       colors[i * 3] = 0.96 + 0.035 * tnNorm;
       colors[i * 3 + 1] = 0.78 + 0.16 * tnNorm;
       colors[i * 3 + 2] = 0.40 + 0.36 * tnNorm;
@@ -1162,10 +1190,6 @@ export function buildRouteASumiParticles(
   return { positions, normals, tangents, colors, sizes, phases, kinds, count };
 }
 
-/**
- * Builds coast-hugging Bezier ocean-current sea-foam, sun-glint & Huaqing water-eddy droplets (1.0068R).
- * Luminous white-ivory sea foam (52%) + gilded Kuroshio sun-sparkles (26%) + Huaqing water-ink droplets (22%)!
- */
 export function buildOceanCurrentParticles(
   maxArcs = SUMI_OCEAN_ARC_COUNT,
   particlesPerArc = 3,
@@ -1217,17 +1241,14 @@ export function buildOceanCurrentParticles(
 
       const roll = rng();
       if (roll < 0.52) {
-        // Luminous white-ivory sea-foam spray gliding over translucent celadon-Huaqing water!
         colors[idx * 3] = 0.975;
         colors[idx * 3 + 1] = 0.985;
         colors[idx * 3 + 2] = 0.975;
       } else if (roll < 0.78) {
-        // Sunlit Fu-Guang-Yue-Jin (浮光跃金) golden water shimmer
         colors[idx * 3] = 0.94;
         colors[idx * 3 + 1] = 0.79;
         colors[idx * 3 + 2] = 0.42;
       } else {
-        // Deep Huaqing indigo-celadon water eddy droplet
         const shade = rng() * 0.08;
         colors[idx * 3] = 0.22 + shade;
         colors[idx * 3 + 1] = 0.38 + shade;

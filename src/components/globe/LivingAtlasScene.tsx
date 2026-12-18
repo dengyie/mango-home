@@ -191,6 +191,36 @@ const GLSL_SCREEN_PAPER_2D = /* glsl */ `
   }
 `;
 
+// Shared 3D Click Shockwave & Cursor Wake Helper for Particle Shaders
+const GLSL_CLICK_PARTICLE_WAVE = /* glsl */ `
+  uniform vec3 uClickC0;
+  uniform vec3 uClickC1;
+  uniform vec3 uClickC2;
+  uniform vec3 uClickAges;
+
+  float evalClickWaveOnParticle(vec3 unitDir, out vec3 outPush) {
+    outPush = vec3(0.0);
+    float totalBoost = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float age = k == 0 ? uClickAges.x : (k == 1 ? uClickAges.y : uClickAges.z);
+      if (age >= 0.0 && age < 1.95) {
+        vec3 cPos = k == 0 ? uClickC0 : (k == 1 ? uClickC1 : uClickC2);
+        vec3 diff = unitDir - cPos;
+        float dist = length(diff);
+        float waveR = 0.018 + 0.52 * (1.0 - exp(-age * 2.25));
+        float life = pow(max(0.0, 1.0 - age / 1.95), 1.30);
+        float band = exp(-pow((dist - waveR) / 0.068, 2.0)) * life;
+        if (band > 0.005 && dist > 0.0001) {
+          vec3 tangPush = normalize(diff - unitDir * dot(diff, unitDir));
+          outPush += (unitDir * 0.056 + tangPush * 0.042) * band;
+          totalBoost += band;
+        }
+      }
+    }
+    return clamp(totalBoost, 0.0, 1.35);
+  }
+`;
+
 const EARTH_SURFACE_VERTEX = /* glsl */ `
   uniform sampler2D uWatercolorTex;
   uniform float uWatercolorReady;
@@ -211,8 +241,6 @@ const EARTH_SURFACE_VERTEX = /* glsl */ `
     vec3 viewN0 = normalize(normalMatrix * normal);
     float ndv = clamp(viewN0.z, 0.0, 1.0);
 
-    // True spherical latitude-compensated 9-tap Nyquist prefilter on 384x256 sphere:
-    // silky-smooth 3D horizon peaks even at high latitudes (+75N Siberia / -75S Antarctica) with towering +0.088 mountain relief!
     float cosLatV = max(0.22, sqrt(max(0.0, 1.0 - vLocalPos.y * vLocalPos.y)));
     float dv = 0.0044;
     float du = min(0.020, dv / cosLatV);
@@ -256,6 +284,14 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
   uniform float uMotion;
   uniform vec3 uCursorLocal;
   uniform float uCursorStrength;
+  uniform vec3 uTrailP0;
+  uniform vec3 uTrailP1;
+  uniform vec3 uTrailP2;
+  uniform vec3 uTrailP3;
+  uniform vec3 uClickC0;
+  uniform vec3 uClickC1;
+  uniform vec3 uClickC2;
+  uniform vec3 uClickAges;
 
   varying vec2 vUv;
   varying vec3 vViewNormal;
@@ -288,13 +324,57 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
       fbm2(scrPx * 0.018 + vec2(5.1, -3.7)) - 0.5
     ) * vec2(0.0012, 0.0009);
 
-    vec3 globePos = vec3(-vLocalPos.z, vLocalPos.y, vLocalPos.x);
-    float cursorDist = distance(globePos, uCursorLocal);
-    float cursorRipple = uCursorStrength * exp(-cursorDist * 6.5);
+    vec3 globePos = normalize(vec3(-vLocalPos.z, vLocalPos.y, vLocalPos.x));
+
+    // ── LIVE 4-NODE CURSOR TRAIL & 3-SLOT CLICK SHOCKWAVE FIELD ──
+    float dCur0 = distance(globePos, uCursorLocal);
+    float dTr0 = distance(globePos, uTrailP0);
+    float dTr1 = distance(globePos, uTrailP1);
+    float dTr2 = distance(globePos, uTrailP2);
+    float dTr3 = distance(globePos, uTrailP3);
+
+    float cursorHead = uCursorStrength * exp(-dCur0 * 8.5);
+    float cursorTrail = uCursorStrength * (
+      exp(-dTr0 * 9.0) * 0.85 +
+      exp(-dTr1 * 10.0) * 0.64 +
+      exp(-dTr2 * 11.0) * 0.44 +
+      exp(-dTr3 * 12.0) * 0.26
+    );
     float pondOsc = 0.0;
-    if (cursorRipple > 0.005) {
-      pondOsc = sin(cursorDist * 58.0 - uTime * 6.8) * cursorRipple;
-      wob += vec2(pondOsc, -pondOsc) * 0.0016;
+    if (cursorHead + cursorTrail > 0.005) {
+      pondOsc = (
+        sin(dCur0 * 64.0 - uTime * 7.8) * cursorHead +
+        sin(min(min(dTr0, dTr1), min(dTr2, dTr3)) * 82.0 - uTime * 9.2) * cursorTrail * 0.65
+      );
+      wob += vec2(pondOsc, -pondOsc) * 0.0015;
+    }
+
+    // Evaluate up to 3 concurrent expanding 3D click shockwaves!
+    float clickWaveHeight = 0.0;
+    float clickFoamRing = 0.0;
+    float clickTroughRing = 0.0;
+    float clickGoldPulse = 0.0;
+    float clickSealCore = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float age = k == 0 ? uClickAges.x : (k == 1 ? uClickAges.y : uClickAges.z);
+      if (age >= 0.0 && age < 1.95) {
+        vec3 cPos = k == 0 ? uClickC0 : (k == 1 ? uClickC1 : uClickC2);
+        float dClick = distance(globePos, cPos);
+        float waveR = 0.018 + 0.52 * (1.0 - exp(-age * 2.25));
+        float life = pow(max(0.0, 1.0 - age / 1.95), 1.30);
+
+        // Leading 3D shockwave ring + 2 harmonic trailing ripples!
+        float deltaR = dClick - waveR;
+        float envBand = exp(-pow(deltaR / 0.040, 2.0)) * life;
+        float trailEnv = exp(-pow((deltaR + 0.055) / 0.068, 2.0)) * step(deltaR, 0.025) * life * 0.68;
+        float osc = cos(deltaR * 96.0);
+
+        clickWaveHeight += (osc * envBand + cos(deltaR * 124.0) * trailEnv) * 0.16;
+        clickFoamRing += pow(max(0.0, osc), 6.0) * (envBand + trailEnv * 0.85);
+        clickTroughRing += pow(max(0.0, -osc), 5.0) * (envBand + trailEnv * 0.75);
+        clickGoldPulse += envBand * (0.65 + 0.35 * max(0.0, osc));
+        clickSealCore += exp(-pow(dClick / 0.034, 2.0)) * pow(max(0.0, 1.0 - age / 1.15), 1.6);
+      }
     }
 
     vec2 suv = wrapEquirect(vUv + wob);
@@ -310,6 +390,8 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float dualB = f0.b;
     float dualBFar = fFar.b;
     float sdfFar = fFar.r - (128.0 / 255.0);
+    // Decode lossless Channel A global biome moisture field [0..1] (0 = desert ash-grey, 1 = lush grassland green)!
+    float biome = mix(0.46, clamp((f0.a - (128.0 / 255.0)) / (127.0 / 255.0), 0.0, 1.0), uWatercolorReady);
 
     float fw = clamp(fwidth(sdf), 0.0020, 0.022);
     float organicEdge = (washFbm - 0.5) * 0.013 + (scrFiber - 0.5) * 0.004;
@@ -324,9 +406,8 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float effWet = mix(washFbm, dualB, uWatercolorReady);
     float offDist = max(0.0, -sdf);
 
-    // ── 1. ANISOTROPIC WIND-SWELL LIQUID WATER WAVES & TALLER MOUNTAIN COTANGENT NORMALS ──
+    // ── 1. ANISOTROPIC WIND-SWELL LIQUID WATER WAVES, SAND DUNES & 3D MOUNTAIN NORMALS ──
     float waveT = uMotion > 0.5 ? uTime * 0.14 : 0.42;
-    // Anisotropic wind-stretched wavelets (3.2x longer along wind crests than across -> silky liquid ripples, zero hammered-glass bumps!)
     vec3 swellCoordA = vec3(vLocalPos.x * 10.5 + vLocalPos.z * 3.5, vLocalPos.y * 26.0, vLocalPos.z * 10.5 - vLocalPos.x * 3.5);
     vec3 swellCoordB = vec3(vLocalPos.x * 16.0 - vLocalPos.z * 5.0, vLocalPos.y * 38.0, vLocalPos.z * 16.0 + vLocalPos.x * 5.0);
     float seaSwell = fbm3(vLocalPos * 7.2 + vec3(waveT * 0.45, -waveT * 0.28, waveT * 0.35));
@@ -334,18 +415,24 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float capB = fbm3(swellCoordB + vec3(-waveT * 1.35, waveT * 0.95, -waveT * 0.80));
     float facetWave = 1.0 - abs((capA + capB - 1.0) * 1.95);
 
-    // Shore-refracted shoaling swells rolling toward every coastline (+uTime rolls toward offDist -> 0!)
     float shoalPhase = offDist * 144.0 + (uMotion > 0.5 ? uTime * 1.45 : 0.0) + (seaSwell - 0.5) * 3.0;
     float shoalCrest = pow(max(0.0, 1.0 - abs(sin(shoalPhase))), 2.4) * exp(-offDist * 8.2);
+
+    // Subtle wind-carved 3D sand-dune ripples inside arid deserts!
+    float desertMask = smoothstep(0.42, 0.13, biome);
+    float duneField = sin(vLocalPos.y * 145.0 + washFbm * 8.5 + vLocalPos.x * 32.0) * 0.024 * desertMask;
 
     float waterWaveH =
       dualB * 0.12 +
       seaSwell * 0.07 +
       facetWave * 0.048 +
       shoalCrest * 0.095 +
-      pondOsc * 0.09;
+      pondOsc * 0.11 +
+      clickWaveHeight;
 
-    float heightField = landMask * (0.20 + effRidge * 0.98) + (1.0 - landMask) * waterWaveH;
+    float landHeightH = 0.20 + effRidge * 0.98 + duneField + clickWaveHeight * 0.35;
+    float heightField = mix(waterWaveH, landHeightH, landMask);
+
     vec3 dpdx = dFdx(vViewPos);
     vec3 dpdy = dFdy(vViewPos);
     float dhdx = dFdx(heightField);
@@ -361,32 +448,28 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     float ndotlTerrain = clamp(dot(terrainN, keyLight) * 0.5 + 0.5, 0.0, 1.0);
     float reliefShade = clamp(dot(terrainN, keyLight) - dot(smoothN, keyLight), -0.75, 0.75);
 
-    // ── 2. LIQUID TRANSLUCENT SONG-HUAQING & CELADON OCEAN (水色清透 · 波光粼粼 · 拍岸浪花) ──
+    // ── 2. LIQUID TRANSLUCENT SONG-HUAQING & CELADON OCEAN + CURSOR/CLICK WATER WAKES ──
     float shelfHalo = exp(-offDist * 8.2) * uWatercolorReady;
     float midSea = exp(-offDist * 2.6) * uWatercolorReady;
     float shoalSand = exp(-offDist * 26.0) * uWatercolorReady;
 
-    // Classical Chinese mineral water palette: translucent shallow Piao-Bi jade -> misty Cang-Lang aqua -> deep Hua-Qing indigo-ink!
-    vec3 shoalReefCol = vec3(0.812, 0.852, 0.832); // 近岸极浅滩透沙玉色
-    vec3 shelfJadeCol = vec3(0.736, 0.810, 0.808); // 大陆架缥碧茶青水色
-    vec3 sunlitSeaCol = vec3(0.836, 0.874, 0.880); // 受光海面清透沧浪青
-    vec3 deepSeaCol   = vec3(0.742, 0.796, 0.818); // 远洋花青水墨底色
-    vec3 abyssCol     = vec3(0.674, 0.744, 0.778); // 深海海沟与洋盆花青墨韵
+    vec3 shoalReefCol = vec3(0.812, 0.852, 0.832);
+    vec3 shelfJadeCol = vec3(0.736, 0.810, 0.808);
+    vec3 sunlitSeaCol = vec3(0.836, 0.874, 0.880);
+    vec3 deepSeaCol   = vec3(0.742, 0.796, 0.818);
+    vec3 abyssCol     = vec3(0.674, 0.744, 0.778);
 
     vec3 oceanCol = mix(deepSeaCol, sunlitSeaCol, smoothstep(0.08, 0.86, ndotlSmooth));
-    // Beer-Lambert bathymetric depth absorption: deep trenches turn richer Huaqing, shallow shelves glow translucent jade!
     float abyssMask = clamp((0.56 - dualB) * 1.25, 0.0, 0.68) * uWatercolorReady;
     oceanCol = mix(oceanCol, abyssCol, abyssMask);
     oceanCol = mix(oceanCol, shelfJadeCol, shelfHalo * 0.78 + midSea * 0.24);
     oceanCol = mix(oceanCol, shoalReefCol, shoalSand * 0.48);
 
-    // 3D Wave-Slope Shading & Fresnel Liquid Sky Reflection (tilted wave faces reflect sky, troughs show deep water!)
     float waveRelief = clamp(dot(terrainN, keyLight) - dot(smoothN, keyLight), -0.35, 0.35);
     oceanCol += vec3(0.11, 0.12, 0.11) * max(0.0, waveRelief) - vec3(0.09, 0.08, 0.06) * max(0.0, -waveRelief);
     float waterFresnel = pow(1.0 - clamp(terrainN.z, 0.0, 1.0), 3.0);
     oceanCol = mix(oceanCol, vec3(0.935, 0.946, 0.944), waterFresnel * 0.36);
 
-    // Paired Breaking White-Ivory Surf Foam Crest + Translucent Huaqing Wave-Trough around every coast & island!
     float surfGate = smoothstep(0.28, 0.68, fbm3(vLocalPos * 15.0 + vec3(0.0, waveT * 0.25, 0.0)));
     float surfEnvelope = exp(-offDist * 12.5) * smoothstep(0.0015, 0.010, offDist) * surfGate * uWatercolorReady;
     float crestFoam = pow(max(0.0, cos(shoalPhase * 2.0)), 12.0) * surfEnvelope;
@@ -394,19 +477,26 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     oceanCol = mix(oceanCol, vec3(0.28, 0.42, 0.48), troughInk * 0.56);
     oceanCol = mix(oceanCol, vec3(0.976, 0.980, 0.972), crestFoam * 0.78);
 
-    // Scalloped Open-Sea Song Shui-Tu Wavelets (马远《水图·层波》微澜)
     float openWaveMask = smoothstep(0.56, 0.86, facetWave) * smoothstep(0.02, 0.10, offDist) * (0.4 + 0.6 * ndotlSmooth) * uWatercolorReady;
     oceanCol = mix(oceanCol, vec3(0.945, 0.956, 0.950), openWaveMask * 0.28);
 
-    // Interactive Cursor Water-Pond Ripples (paired white crest + Huaqing trough!)
-    if (cursorRipple > 0.006 && landMask < 0.5) {
-      float pCrest = pow(max(0.0, cos(cursorDist * 58.0 - uTime * 6.8)), 10.0) * cursorRipple;
-      float pTrough = pow(max(0.0, -cos(cursorDist * 58.0 - uTime * 6.8)), 8.0) * cursorRipple;
-      oceanCol = mix(oceanCol, vec3(0.24, 0.39, 0.45), pTrough * 0.52);
-      oceanCol = mix(oceanCol, vec3(0.98, 0.985, 0.975), pCrest * 0.72);
+    // Upgraded Mouse Move Kelvin Water-Wake Trail (掠水成波 · 浮光尾迹)!
+    if ((cursorHead + cursorTrail) > 0.006 && landMask < 0.5) {
+      float pCrest = pow(max(0.0, cos(dCur0 * 64.0 - uTime * 7.8)), 8.0) * cursorHead;
+      float pTrough = pow(max(0.0, -cos(dCur0 * 64.0 - uTime * 7.8)), 7.0) * cursorHead;
+      float wakeSheen = clamp(cursorTrail * 0.52, 0.0, 0.68);
+      oceanCol = mix(oceanCol, vec3(0.22, 0.41, 0.48), pTrough * 0.58);
+      oceanCol = mix(oceanCol, vec3(0.96, 0.93, 0.80), wakeSheen * 0.46);
+      oceanCol = mix(oceanCol, vec3(0.99, 0.995, 0.985), pCrest * 0.85);
     }
 
-    // Dual-Lobe Fu-Guang-Yue-Jin (浮光跃金 · 波光粼粼) Liquid Specular Shimmer & Sun-Glint Sparkles!
+    // Upgraded Mouse Click 3D Ocean Shockwave (沧海击水 · 琼花激澜)!
+    if ((clickFoamRing + clickTroughRing + clickSealCore) > 0.004 && landMask < 0.5) {
+      oceanCol = mix(oceanCol, vec3(0.20, 0.38, 0.46), clamp(clickTroughRing * 0.68, 0.0, 0.78));
+      oceanCol = mix(oceanCol, vec3(0.97, 0.86, 0.52), clamp(clickGoldPulse * 0.38, 0.0, 0.55));
+      oceanCol = mix(oceanCol, vec3(0.992, 0.996, 0.992), clamp(clickFoamRing * 0.92 + clickSealCore * 0.65, 0.0, 0.96));
+    }
+
     vec3 halfVec = normalize(keyLight + vec3(0.0, 0.0, 1.0));
     float ndothWater = max(0.0, dot(terrainN, halfVec));
     float broadSheen = pow(ndothWater, 18.0) * 0.11;
@@ -414,22 +504,22 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
     oceanCol += vec3(0.96, 0.95, 0.90) * broadSheen + vec3(1.0, 0.97, 0.86) * sparkleGlint;
     oceanCol += (scrFiber - 0.5) * 0.015;
 
-    // ── 3. SCULPTURAL TALLER 3D FIVE-TONE SUMI-E CONTINENTS + POLAR SNOW-RESERVE ANTARCTICA ──
+    // ── 3. QIANLI-JIANGSHAN (《千里江山》随类赋彩) 3D CONTINENTS: SUMI INK + GRASSLAND GREEN + DESERT ASH-GREY + SNOWFIELD WHITE ──
     float hiCoastRim = exp(-abs(sdf) / max(0.016, fw * 2.6)) * hiLandMask;
     float fbCoastRim = smoothstep(0.16, 0.46, baseLand) * (1.0 - smoothstep(0.56, 0.88, baseLand));
     float coastRim = mix(fbCoastRim, hiCoastRim, uWatercolorReady);
 
-    // Deeper 3D coastal cliff drop-shadow cast onto the translucent shallow water!
     float cliffShadow = exp(-offDist * 32.0) * clamp(-dot(smoothN.xy, vec2(-0.6, 0.6)), 0.0, 1.0) * uWatercolorReady;
     oceanCol = mix(oceanCol, vec3(0.32, 0.44, 0.48), cliffShadow * 0.46);
 
     float puddleRim = max(0.0, dualB - dualBFar) * 3.4 + max(0.0, sdfFar - sdf) * 1.6 * hiLandMask;
 
+    // Base Five-Tone Sumi Inkstone Skeleton (墨骨为魂)
     vec3 charredInk  = vec3(0.032, 0.035, 0.041); // 焦墨 (#08090A)
     vec3 richSumi    = vec3(0.100, 0.106, 0.118); // 浓墨 (#191B1E)
     vec3 midWash     = vec3(0.248, 0.256, 0.274); // 重墨 (#3F4146)
     vec3 diluteAsh   = vec3(0.540, 0.550, 0.566); // 淡墨 (#8A8C90)
-    vec3 ridgeCrest  = vec3(0.835, 0.820, 0.788); // 高耸山脊受光飞白高光
+    vec3 ridgeCrest  = vec3(0.835, 0.820, 0.788);
     vec3 paperTooth  = vec3(0.842, 0.828, 0.802);
 
     vec3 landCol = mix(diluteAsh, midWash, smoothstep(0.16, 0.66, effWet * 0.58 + effRidge * 0.48));
@@ -449,39 +539,98 @@ const EARTH_SURFACE_FRAGMENT = /* glsl */ `
       smoothstep(0.56, 0.86, dryBrushFbm * 0.58 + scrFiber * 0.42);
     landCol = mix(landCol, paperTooth, flyWhiteMask * 0.28);
 
-    // Song Snow-Landscape (雪景山水 · 借地留雪) for Antarctica (-58S..-90S) & High Arctic Ice Cap:
-    // preserves crisp slate-ink ice-cliff coastlines & 3D Transantarctic mountain ridges while snow domes glow frost-ivory!
+    // (A) GRASSLAND & FOREST SONG MINERAL GREEN (草原绿色元素 · 汁绿与千里江山石绿点染)
+    float greenMask = smoothstep(0.53, 0.82, biome);
+    if (greenMask > 0.005) {
+      vec3 deepMalachite = vec3(0.11, 0.24, 0.17); // 苍翠深林墨绿
+      vec3 meadowGreen   = vec3(0.28, 0.48, 0.28); // 草原艾草汁绿
+      vec3 sunlitSteppe  = vec3(0.46, 0.63, 0.38); // 晴原春草石绿
+      vec3 grassTint = mix(deepMalachite, meadowGreen, smoothstep(0.20, 0.72, ndotlTerrain * 0.68 + washFbm * 0.32));
+      grassTint = mix(grassTint, sunlitSteppe, clamp(max(0.0, reliefShade) * 1.25 + smoothstep(0.62, 0.92, ndotlTerrain) * 0.45, 0.0, 0.82));
+      // Preserve dark Sumi ink coastal edges & deep canyon shadows while glazing plains & slopes in living mineral green!
+      float inkPreserve = clamp(coastRim * 0.72 + canyonShadow * 0.76, 0.0, 0.86);
+      landCol = mix(landCol, grassTint, greenMask * (1.0 - inkPreserve) * 0.78);
+    }
+
+    // (B) DESERT ASH-GREY & WEATHERED GOBI SANDSTONE (沙漠灰色元素 · 大漠苍灰砾砂)
+    if (desertMask > 0.005) {
+      float duneWave = sin(vLocalPos.y * 145.0 + washFbm * 8.5 + vLocalPos.x * 32.0) * 0.5 + 0.5;
+      vec3 basaltAsh   = vec3(0.39, 0.385, 0.375); // 砾漠暗苍灰
+      vec3 gobiSlate   = vec3(0.585, 0.570, 0.542); // 戈壁银灰砂
+      vec3 sunlitDune  = vec3(0.748, 0.725, 0.680); // 受光风蚀浅灰砂
+      vec3 desertCol = mix(basaltAsh, gobiSlate, smoothstep(0.18, 0.70, ndotlTerrain * 0.72 + duneWave * 0.28));
+      desertCol = mix(desertCol, sunlitDune, clamp(max(0.0, reliefShade) * 1.15 + smoothstep(0.56, 0.90, ndotlTerrain) * 0.52, 0.0, 0.86));
+      float highRockKeep = smoothstep(0.52, 0.82, effRidge) * 0.68;
+      float desertInkKeep = clamp(coastRim * 0.68 + canyonShadow * 0.66 + highRockKeep, 0.0, 0.86);
+      landCol = mix(landCol, desertCol, desertMask * (1.0 - desertInkKeep) * 0.86);
+    }
+
+    // (C) SNOWFIELDS & HIGH-ALTITUDE ALPINE SNOWCAPS (雪原白色元素 · 北国雪原、格陵兰、南极与高山终年积雪)
     float latSin = clamp(vLocalPos.y, -1.0, 1.0);
     float antSnow = smoothstep(-0.845, -0.945, latSin);
-    float arcticFrost = smoothstep(0.94, 0.99, latSin) * 0.45;
-    float polarGlacier = clamp(antSnow + arcticFrost, 0.0, 1.0);
-    if (polarGlacier > 0.005) {
-      vec3 glacierSnow = mix(vec3(0.79, 0.82, 0.83), vec3(0.935, 0.942, 0.938), smoothstep(0.15, 0.85, ndotlTerrain));
-      vec3 iceCliffInk = vec3(0.17, 0.22, 0.25);
-      float iceStructure = clamp(coastRim * 0.88 + pow(effRidge, 1.25) * 0.58 + canyonShadow * 0.82, 0.0, 0.90);
-      vec3 polarLandCol = mix(glacierSnow, iceCliffInk, iceStructure);
-      polarLandCol = mix(polarLandCol, vec3(0.97, 0.975, 0.97), clamp(max(0.0, reliefShade) * 1.2, 0.0, 0.65));
-      landCol = mix(landCol, polarLandCol, polarGlacier * 0.90);
+    // Greenland 3D geographic mask (~72N, -40W -> globePos around (-0.20, 0.95, 0.24))
+    float greenlandDot = dot(globePos, normalize(vec3(-0.20, 0.95, 0.24)));
+    float greenlandSnow = smoothstep(0.952, 0.978, greenlandDot + (washFbm - 0.5) * 0.015);
+    // Sweeping Northern Siberia, Alaska & Canadian Arctic Snow-Plains (> 64N with organic FBM snowdrift border)
+    float northernSnowPlains = smoothstep(0.896, 0.958, latSin + (washFbm - 0.5) * 0.062);
+    // Crisp High-Altitude 3D Mountain Crest Snowcaps (crowns sharp peaks of Himalayas, Kunlun, Tian Shan, Alps, Rockies, Andes — never a flat white plateau blob!)
+    float ridgeProminence = clamp((effRidge - fFar.g * 0.90) * 6.5, 0.0, 1.0);
+    float snowLine = mix(0.80, 0.54, smoothstep(0.46, 0.88, abs(latSin)));
+    float alpineSnow =
+      smoothstep(snowLine - 0.05, snowLine + 0.12, effRidge + ridgeProminence * 0.09 + (dryBrushFbm - 0.5) * 0.05) *
+      (0.35 + 0.65 * ridgeProminence) *
+      (1.0 - clamp(canyonShadow * 1.05, 0.0, 0.82)) *
+      uWatercolorReady;
+
+    float totalSnow = clamp(
+      max(max(antSnow, greenlandSnow * 0.96), max(northernSnowPlains * 0.88, alpineSnow * 0.90)),
+      0.0,
+      1.0
+    );
+    if (totalSnow > 0.005) {
+      vec3 snowShadow = vec3(0.75, 0.80, 0.835);   // 雪谷冷青影
+      vec3 snowField  = vec3(0.948, 0.958, 0.960); // 蛤粉雪原白
+      vec3 snowCrest  = vec3(0.992, 0.995, 0.994); // 晴雪耀白高光
+      vec3 glacierCol = mix(snowShadow, snowField, smoothstep(0.14, 0.80, ndotlTerrain));
+      glacierCol = mix(glacierCol, snowCrest, clamp(max(0.0, reliefShade) * 1.35 + smoothstep(0.72, 0.96, ndotlTerrain) * 0.45, 0.0, 0.88));
+      vec3 iceCliffInk = vec3(0.16, 0.21, 0.24);
+      float rockRibs = clamp(coastRim * 0.84 + canyonShadow * 0.78, 0.0, 0.86);
+      vec3 snowLandCol = mix(glacierCol, iceCliffInk, rockRibs * (0.45 + 0.55 * antSnow));
+      landCol = mix(landCol, snowLandCol, totalSnow * 0.92);
+    }
+
+    // Upgraded Mouse Move Land Brush-Aura & Topographic Spotlight (拂山生岚 · 灵气微光)!
+    if ((cursorHead + cursorTrail) > 0.006 && landMask >= 0.5) {
+      float landAura = clamp(cursorHead * 0.75 + cursorTrail * 0.42, 0.0, 0.85);
+      vec3 auraTint = mix(vec3(0.96, 0.84, 0.50), vec3(0.58, 0.82, 0.54), greenMask * 0.65);
+      landCol = mix(landCol, auraTint, landAura * (0.16 + 0.34 * smoothstep(0.2, 0.8, effRidge)));
+    }
+
+    // Upgraded Mouse Click Land Topographic Gold-Vermilion Shockwave & Seal Mark (点山振岳 · 朱砂金印脉动)!
+    if ((clickGoldPulse + clickSealCore) > 0.004 && landMask >= 0.5) {
+      vec3 pulseGold = vec3(0.98, 0.82, 0.42);
+      vec3 sealVermilion = vec3(0.84, 0.26, 0.19); // #D64230 Cinnabar seal touch!
+      float ridgeCatch = 0.45 + 0.55 * smoothstep(0.15, 0.75, effRidge);
+      landCol = mix(landCol, pulseGold, clamp(clickGoldPulse * 0.68 * ridgeCatch, 0.0, 0.82));
+      landCol = mix(landCol, sealVermilion, clamp(clickSealCore * 0.72, 0.0, 0.78));
     }
 
     vec3 surfaceCol = mix(oceanCol, landCol, landMask);
 
-    vec3 xuanPaperBg = vec3(0.961, 0.953, 0.937); // Exact #F5F3EF rice-paper seamless melt at ocean limb!
+    vec3 xuanPaperBg = vec3(0.961, 0.953, 0.937);
     vec3 rimCol = mix(xuanPaperBg, vec3(0.76, 0.745, 0.72), landMask * 0.22);
     surfaceCol = mix(surfaceCol, rimCol, mix(smoothstep(0.46, 0.08, ndotv), fresnel * 0.26, landMask));
 
     // Shimmering Golden-Ivory Metropolitan Constellations nestled in valleys & coasts
     vec3 nightSample = texture2D(uNightTex, wrapEquirect(vUv)).rgb;
     float cityRaw = nightSample.r * 0.74 + nightSample.g * 0.26;
-    float bakedCity = clamp((f0.a - (128.0 / 255.0)) / (127.0 / 255.0), 0.0, 1.0) * uWatercolorReady;
-    float liveCity = smoothstep(0.068, 0.24, cityRaw) * uNightReady * (1.0 - antSnow);
-    float city = max(liveCity, bakedCity * 0.75) * (0.26 + 0.74 * landMask) * (1.0 - fresnel * 0.28);
+    float liveCity = smoothstep(0.068, 0.24, cityRaw) * uNightReady * (1.0 - antSnow) * (1.0 - greenlandSnow);
+    float city = liveCity * (0.26 + 0.74 * landMask) * (1.0 - fresnel * 0.28);
     float twinkle = uMotion > 0.5 ? (0.88 + 0.12 * sin(uTime * 1.7 + vUv.x * 98.0 + vUv.y * 52.0)) : 1.0;
     vec3 cityGold = mix(vec3(0.96, 0.79, 0.42), vec3(1.0, 0.985, 0.92), pow(max(0.0, city), 0.68));
     surfaceCol = mix(surfaceCol, cityGold, clamp(city * 0.96 * twinkle, 0.0, 0.97));
     surfaceCol += cityGold * pow(max(0.0, city), 1.05) * 0.84 * twinkle;
 
-    // Translucent liquid ocean basin inside the globe, dissolving organically into #F5F3EF paper with ZERO grey ball border!
     float oceanRimMelt = smoothstep(0.16, 0.54, ndotv + (washFbm - 0.5) * 0.28);
     float oceanAlpha = oceanRimMelt * (0.86 + 0.11 * shelfHalo + 0.03 * washFbm);
     float rimBreak = smoothstep(0.03, 0.26, ndotv + (dryBrushFbm - 0.5) * 0.22);
@@ -508,6 +657,8 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
   uniform vec3 uCursorLocal;
   uniform vec3 uCursorVelLocal;
   uniform float uCursorStrength;
+
+  ${GLSL_CLICK_PARTICLE_WAVE}
 
   varying vec3 vColor;
   varying vec2 vDir2D;
@@ -537,16 +688,23 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
     }
 
     float wakeBoost = 0.0;
-    if (uMotion > 0.5 && uCursorStrength > 0.004) {
+    if (uCursorStrength > 0.004) {
       vec3 delta = unitN - uCursorLocal;
       float cDist = length(delta);
-      if (cDist < 0.36 && cDist > 0.0001) {
-        float falloff = pow(1.0 - cDist / 0.36, 1.5) * uCursorStrength;
+      if (cDist < 0.42 && cDist > 0.0001) {
+        float falloff = pow(1.0 - cDist / 0.42, 1.45) * uCursorStrength;
         vec3 swirl = normalize(cross(unitN, delta));
-        pos += (swirl * 0.038 + uCursorVelLocal * 0.045) * falloff;
-        curveVel += (swirl * 0.18 + uCursorVelLocal * 0.22) * falloff;
+        pos += (swirl * 0.048 + uCursorVelLocal * 0.056 + unitN * 0.024) * falloff;
+        curveVel += (swirl * 0.22 + uCursorVelLocal * 0.28) * falloff;
         wakeBoost = falloff;
       }
+    }
+
+    vec3 clickPush = vec3(0.0);
+    float clickBoost = evalClickWaveOnParticle(unitN, clickPush);
+    pos += clickPush;
+    if (clickBoost > 0.01) {
+      vColor = mix(vColor, vec3(0.99, 0.96, 0.84), clamp(clickBoost * 0.75, 0.0, 0.85));
     }
 
     vec3 mvVel = normalMatrix * curveVel;
@@ -555,11 +713,11 @@ const OCEAN_CURRENT_VERTEX = /* glsl */ `
 
     float lifeFade = sin(tau * 3.14159265);
     float limbFade = smoothstep(0.10, 0.38, ndotv);
-    vAlpha = (0.64 + 0.24 * wakeBoost + 0.14 * uDragEnergy) * pow(max(0.0, lifeFade), 0.60) * limbFade;
+    vAlpha = (0.64 + 0.30 * wakeBoost + 0.32 * clickBoost + 0.14 * uDragEnergy) * pow(max(0.0, lifeFade), 0.60) * limbFade;
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * 1.48 * uPixelRatio * uScalePx * (0.88 + 0.26 * lifeFade + 0.25 * wakeBoost);
+    gl_PointSize = aSize * 1.48 * uPixelRatio * uScalePx * (0.88 + 0.26 * lifeFade + 0.34 * wakeBoost + 0.42 * clickBoost);
   }
 `;
 
@@ -587,17 +745,16 @@ const OCEAN_CURRENT_FRAGMENT = /* glsl */ `
     float d = sqrt(d2);
     float headCore = rawAlong > -0.05 ? exp(-d * 2.0) : exp(-d * 2.7);
     float feather = (1.0 - d2) * headCore;
-    float a = clamp(vAlpha * feather * 1.38, 0.0, 0.94);
+    float a = clamp(vAlpha * feather * 1.38, 0.0, 0.96);
     if (a < 0.006) discard;
     gl_FragColor = vec4(vColor, a);
   }
 `;
 
-// Dual-Layer Liquid Ocean-Current Streams: Wide Translucent Huaqing Water-Wash Wake + Crisp Luminous Ripple Filament!
 const OCEAN_RIBBON_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aCurveDir;
-  attribute vec4 aMeta; // (speed, phase, isWarm, wScale)
+  attribute vec4 aMeta;
 
   uniform float uTime;
   uniform float uMotion;
@@ -622,12 +779,12 @@ const OCEAN_RIBBON_VERTEX = /* glsl */ `
     vLimb = smoothstep(0.14, 0.46, ndotv);
 
     vec3 pos = position;
-    if (uMotion > 0.5 && uCursorStrength > 0.004) {
+    if (uCursorStrength > 0.004) {
       float cDist = distance(aNormal, uCursorLocal);
-      if (cDist < 0.36) {
-        float w = pow(1.0 - cDist / 0.36, 1.5) * uCursorStrength;
+      if (cDist < 0.40) {
+        float w = pow(1.0 - cDist / 0.40, 1.5) * uCursorStrength;
         vec3 bitan = normalize(cross(aNormal, aCurveDir));
-        pos += bitan * (sin(uTime * 5.0 + vPhase * 6.28 + uv.x * 5.0) * 0.015 * w);
+        pos += bitan * (sin(uTime * 5.5 + vPhase * 6.28 + uv.x * 5.0) * 0.018 * w);
       }
     }
 
@@ -638,7 +795,6 @@ const OCEAN_RIBBON_VERTEX = /* glsl */ `
     vec2 perp2D = vec2(-dir2D.y, dir2D.x);
 
     float taper = sin(clamp(uv.x, 0.0, 1.0) * 3.14159265);
-    // Wider ~4.6px liquid current envelope containing both a translucent water wake & a crisp inner ripple highlight!
     float halfWid = 0.0080 * wScale * (0.28 + 0.72 * taper);
     mvPos.xy += perp2D * ((uv.y > 0.5 ? 1.0 : -1.0) * halfWid);
     gl_Position = projectionMatrix * mvPos;
@@ -664,7 +820,6 @@ const OCEAN_RIBBON_FRAGMENT = /* glsl */ `
     float sinV = sin(clamp(v, 0.0, 1.0) * 3.14159265);
     float endFade = sin(clamp(t, 0.0, 1.0) * 3.14159265);
 
-    // Outer translucent water-wash current wake + inner crisp shimmering water-crest thread!
     float wakeWash = pow(sinV, 1.35);
     float crestThread = pow(sinV, 7.5);
 
@@ -681,7 +836,6 @@ const OCEAN_RIBBON_FRAGMENT = /* glsl */ `
   }
 `;
 
-// Mid-Mountain Valley Zang-Lu (藏露) Mist Shell at 1.054R — tallest +0.082 mountain peaks pierce ABOVE the mist!
 const ZANG_LU_MIST_VERTEX = /* glsl */ `
   varying vec3 vViewNormal;
   varying vec3 vLocalPos;
@@ -758,7 +912,7 @@ const RIDGE_BRUSH_FRAGMENT = /* glsl */ `
   }
 `;
 
-// Stratum 2-4: Clustered Coastal Headland Plumes (0), Taller 3D Mountain Dian-Tai + Mist Vapor (1) & Ascending Golden City Embers (2)!
+// 4-Family 3D Particles: Coast (0), Mountain Dian-Tai & Mist (1), Golden Cities (2), Biome Snow/Grass/Sand (3)!
 const SUMI_PARTICLE_VERTEX = /* glsl */ `
   attribute vec3 aNormal;
   attribute vec3 aTangent;
@@ -775,6 +929,8 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
   uniform vec3 uCursorVelLocal;
   uniform float uCursorStrength;
   uniform float uWatercolorReady;
+
+  ${GLSL_CLICK_PARTICLE_WAVE}
 
   varying vec3 vColor;
   varying float vDepthAlpha;
@@ -804,7 +960,13 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
     float emberLife = 1.0;
 
     if (uMotion > 0.5) {
-      if (aKind > 1.5) {
+      if (aKind > 2.5) {
+        // Family 3: Biome Spirits (drifting snow crystals, grassland malachite moss, desert sand dust)
+        float isSnow = color.b > 0.85 ? 1.0 : 0.0;
+        float driftAmp = 0.008 + 0.012 * isSnow;
+        displaced += aTangent * (sin(uTime * 0.9 + aPhase) * driftAmp);
+        displaced += aNormal * (cos(uTime * 0.75 + aPhase) * (0.004 + 0.008 * isSnow));
+      } else if (aKind > 1.5) {
         float rise = fract(uTime * 0.18 + aPhase * 0.159155);
         displaced += aNormal * (0.010 + rise * 0.074);
         displaced += aTangent * (sin(uTime * 1.5 + aPhase) * 0.011 * rise);
@@ -819,25 +981,34 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
       }
 
       displaced += aTangent * (uDragEnergy * 0.026 * sin(aPhase * 2.3 + uTime * 2.3));
-
-      vec3 delta = aNormal - uCursorLocal;
-      float cDist = length(delta);
-      if (uCursorStrength > 0.004 && cDist < 0.38 && cDist > 0.0001) {
-        float falloff = pow(1.0 - cDist / 0.38, 1.55) * uCursorStrength;
-        vec3 swirlDir = normalize(cross(aNormal, delta));
-        vec3 pushDir = normalize(delta - aNormal * dot(delta, aNormal));
-        displaced += (swirlDir * 0.054 + pushDir * 0.034 + uCursorVelLocal * 0.058) * falloff;
-        displaced += aNormal * (0.032 * falloff);
-        windLift = falloff;
-      }
-    } else if (aKind > 1.5) {
+    } else if (aKind > 1.5 && aKind < 2.5) {
       float staticRise = fract(aPhase * 0.159155);
       displaced += aNormal * (0.010 + staticRise * 0.070);
       emberLife = sin(staticRise * 3.14159265);
     }
 
+    // Upgraded 3D Cursor-Wind Vortex & Shimmer Lift!
+    vec3 delta = aNormal - uCursorLocal;
+    float cDist = length(delta);
+    if (uCursorStrength > 0.004 && cDist < 0.42 && cDist > 0.0001) {
+      float falloff = pow(1.0 - cDist / 0.42, 1.48) * uCursorStrength;
+      vec3 swirlDir = normalize(cross(aNormal, delta));
+      vec3 pushDir = normalize(delta - aNormal * dot(delta, aNormal));
+      displaced += (swirlDir * 0.064 + pushDir * 0.038 + uCursorVelLocal * 0.066) * falloff;
+      displaced += aNormal * (0.046 * falloff);
+      windLift = falloff;
+    }
+
+    // Upgraded 3D Click Shockwave Particle Levitation!
+    vec3 clickPush = vec3(0.0);
+    float clickBoost = evalClickWaveOnParticle(aNormal, clickPush);
+    displaced += clickPush;
+
     float frontFactor = smoothstep(-0.14, 0.36, ndotv);
-    if (aKind > 1.5) {
+    if (aKind > 2.5) {
+      vColor = color;
+      vDepthAlpha = mix(0.12, color.b > 0.85 ? 0.92 : 0.82, frontFactor);
+    } else if (aKind > 1.5) {
       vColor = color;
       vDepthAlpha = (0.28 + 0.72 * pow(max(0.0, emberLife), 0.75)) * smoothstep(-0.02, 0.26, ndotv);
     } else if (aKind > 0.5 && aSize > 4.2) {
@@ -848,10 +1019,88 @@ const SUMI_PARTICLE_VERTEX = /* glsl */ `
       vDepthAlpha = mix(0.06, aSize > 2.6 ? 0.88 : 0.78, frontFactor);
     }
 
+    if (windLift + clickBoost > 0.02) {
+      float glowMix = clamp(windLift * 0.48 + clickBoost * 0.78, 0.0, 0.88);
+      vColor = mix(vColor, vec3(0.98, 0.84, 0.46), glowMix);
+      vDepthAlpha = min(1.0, vDepthAlpha + glowMix * 0.25);
+    }
+
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     gl_Position = projectionMatrix * mvPos;
-    float kindScale = aKind > 1.5 ? 1.82 : 1.0;
-    gl_PointSize = aSize * kindScale * uPixelRatio * uScalePx * (mix(0.86, 1.14, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.22 * windLift);
+    float kindScale = (aKind > 1.5 && aKind < 2.5) ? 1.82 : (aKind > 2.5 ? 1.24 : 1.0);
+    gl_PointSize = aSize * kindScale * uPixelRatio * uScalePx * (mix(0.86, 1.14, clamp(ndotv * 0.5 + 0.5, 0.0, 1.0)) + 0.34 * windLift + 0.46 * clickBoost);
+  }
+`;
+
+// Dedicated 3D Click Fountain Burst Particles (点墨激澜 · 破空飞沫流金喷泉!)
+const CLICK_BURST_VERTEX = /* glsl */ `
+  attribute vec3 aOrigin;
+  attribute vec3 aVelocity;
+  attribute float aBirth;
+  attribute float aSize;
+
+  uniform float uPixelRatio;
+  uniform float uScalePx;
+  uniform float uTime;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vSeed;
+
+  void main() {
+    float age = uTime - aBirth;
+    if (aBirth < 0.0 || age < 0.0 || age > 1.45) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0;
+      vColor = color;
+      vSeed = 0.0;
+      return;
+    }
+
+    vColor = color;
+    vSeed = aBirth * 13.7 + aSize;
+    float tNorm = age / 1.45;
+    // Ballistic 3D fountain arc above the clicked point with gentle spherical gravity pullback!
+    vec3 upDir = normalize(aOrigin);
+    vec3 pos = aOrigin + aVelocity * (age * (1.0 - 0.38 * tNorm)) - upDir * (0.14 * age * age);
+
+    vec3 viewN = normalize(normalMatrix * upDir);
+    float vis = smoothstep(-0.10, 0.22, viewN.z);
+    vAlpha = pow(1.0 - tNorm, 1.35) * vis * 0.94;
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (1.18 - 0.48 * tNorm);
+  }
+`;
+
+const CLICK_BURST_FRAGMENT = /* glsl */ `
+  precision highp float;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+  varying float vSeed;
+
+  void main() {
+    if (vAlpha < 0.005) discard;
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float d = length(p) * 2.0;
+    if (d > 1.0) discard;
+    // Luminous core for golden/foam sparks, crisp organic droplet for ink splashes!
+    float isBright = (vColor.r + vColor.g) > 1.1 ? 1.0 : 0.0;
+    if (isBright > 0.5) {
+      float core = 1.0 - smoothstep(0.0, 0.38, d);
+      float halo = exp(-d * 2.8) * (1.0 - d * d);
+      vec3 c = mix(vColor, vec3(1.0, 0.99, 0.95), core * 0.75);
+      gl_FragColor = vec4(c, clamp((halo * 0.9 + core * 0.8) * vAlpha, 0.0, 1.0));
+    } else {
+      float ang = atan(p.y, p.x);
+      float wob = 0.80 + 0.14 * sin(3.0 * ang + vSeed * 4.3) + 0.06 * cos(5.0 * ang - vSeed * 2.1);
+      float nr = (d * 0.5) / (0.5 * wob);
+      if (nr > 1.0) discard;
+      float edge = smoothstep(1.0, 0.30, nr);
+      gl_FragColor = vec4(vColor, edge * vAlpha);
+    }
   }
 `;
 
@@ -969,24 +1218,23 @@ const LAND_VERTEX_SHADER = /* glsl */ `
       float breathe = sin(uTime * 0.75 + aPhase) * 0.0024;
       float scatter = (aSize > 2.6 || aPhase > 4.2) ? uDragEnergy * 0.020 * sin(aPhase * 3.1 + uTime * 2.2) : 0.0;
       displaced += dir * (breathe + scatter);
-
-      vec3 delta = dir - uCursorLocal;
-      float cDist = length(delta);
-      if (uCursorStrength > 0.004 && cDist < 0.36 && cDist > 0.0001) {
-        float falloff = pow(1.0 - cDist / 0.36, 1.6) * uCursorStrength;
-        vec3 swirlDir = normalize(cross(dir, delta));
-        vec3 pushDir = normalize(delta - dir * dot(delta, dir));
-        displaced += (swirlDir * 0.045 + pushDir * 0.026 + uCursorVelLocal * 0.050) * falloff;
-        displaced += dir * (0.022 * falloff);
-        windLift = falloff;
-      }
+    }
+    vec3 delta = dir - uCursorLocal;
+    float cDist = length(delta);
+    if (uCursorStrength > 0.004 && cDist < 0.38 && cDist > 0.0001) {
+      float falloff = pow(1.0 - cDist / 0.38, 1.5) * uCursorStrength;
+      vec3 swirlDir = normalize(cross(dir, delta));
+      vec3 pushDir = normalize(delta - dir * dot(delta, dir));
+      displaced += (swirlDir * 0.052 + pushDir * 0.030 + uCursorVelLocal * 0.055) * falloff;
+      displaced += dir * (0.030 * falloff);
+      windLift = falloff;
     }
     vec4 mvPos = modelViewMatrix * vec4(displaced, 1.0);
     vec3 viewNormal = normalize(normalMatrix * dir);
     float frontFactor = smoothstep(0.04, 0.42, viewNormal.z);
     vDepthAlpha = mix(0.0, aSize > 3.2 ? 0.78 : 0.68, frontFactor);
     gl_Position = projectionMatrix * mvPos;
-    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.10, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0)) + 0.15 * windLift);
+    gl_PointSize = aSize * uPixelRatio * uScalePx * (mix(0.86, 1.10, clamp(viewNormal.z * 0.5 + 0.5, 0.0, 1.0)) + 0.22 * windLift);
   }
 `;
 
@@ -1000,7 +1248,19 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
   void main() {
     if (vDepthAlpha < 0.004) discard;
     vec2 p = gl_PointCoord - vec2(0.5);
-    if (vKind > 1.5) {
+    if (vKind > 2.5 && vColor.b > 0.85) {
+      // Soft glowing six-petal / frost-star snow crystal over snowfields & alpine peaks!
+      float d = length(p) * 2.0;
+      if (d > 1.0) discard;
+      float ang = atan(p.y, p.x);
+      float hexPetal = 0.84 + 0.16 * cos(6.0 * ang + vSeed * 3.0);
+      float nr = d / hexPetal;
+      if (nr > 1.0) discard;
+      float frost = pow(1.0 - nr, 1.35);
+      gl_FragColor = vec4(vColor, frost * vDepthAlpha);
+      return;
+    }
+    if (vKind > 1.5 && vKind < 2.5) {
       float d = length(p) * 2.0;
       if (d > 1.0) discard;
       float core = 1.0 - smoothstep(0.0, 0.34, d);
@@ -1009,7 +1269,7 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
       gl_FragColor = vec4(starCol, clamp((halo * 0.92 + core * 0.78) * vDepthAlpha, 0.0, 1.0));
       return;
     }
-    if (vKind > 0.5 && vSize > 4.2) {
+    if (vKind > 0.5 && vKind < 1.5 && vSize > 4.2) {
       float r = length(p);
       float ang = atan(p.y, p.x);
       float mistWob = 0.76 + 0.15 * sin(2.0 * ang + vSeed * 3.7) + 0.09 * cos(3.0 * ang - vSeed * 2.3);
@@ -1028,7 +1288,7 @@ const INK_FRAGMENT_SHADER = /* glsl */ `
 
     float feather = smoothstep(1.0, mix(0.18, 0.44, wobAmp), nr);
     vec3 col = vColor;
-    if (vSize > 2.6 && (vColor.r - vColor.b) < 0.03) {
+    if (vSize > 2.6 && abs(vColor.r - vColor.b) < 0.03) {
       float wetRim = smoothstep(0.52, 0.84, nr) * (1.0 - smoothstep(0.84, 1.0, nr));
       col *= (1.0 - wetRim * 0.24);
     }
@@ -1482,6 +1742,14 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       uCursorLocal: { value: new THREE.Vector3(0, 0, 2) },
       uCursorVelLocal: { value: new THREE.Vector3(0, 0, 0) },
       uCursorStrength: { value: 0.0 },
+      uTrailP0: { value: new THREE.Vector3(0, 0, 2) },
+      uTrailP1: { value: new THREE.Vector3(0, 0, 2) },
+      uTrailP2: { value: new THREE.Vector3(0, 0, 2) },
+      uTrailP3: { value: new THREE.Vector3(0, 0, 2) },
+      uClickC0: { value: new THREE.Vector3(0, 0, 2) },
+      uClickC1: { value: new THREE.Vector3(0, 0, 2) },
+      uClickC2: { value: new THREE.Vector3(0, 0, 2) },
+      uClickAges: { value: new THREE.Vector3(-1, -1, -1) },
     };
 
     const baseLandTex = new THREE.DataTexture(
@@ -1571,7 +1839,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     );
 
     texLoader.load(
-      "/textures/earth-sumi-watercolor.webp?v=20261218-antarctica-water",
+      "/textures/earth-sumi-watercolor.webp?v=20261218-biomes-fx",
       (tex) => {
         if (disposed) {
           tex.dispose();
@@ -1601,7 +1869,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       }
     );
 
-    // 1. Sculptural 384x256 Taller 3D Relief + Antarctica + Liquid Song Shui-Tu Ocean Sphere (renderOrder = 1)
+    // 1. Sculptural 384x256 Qianli-Jiangshan Biome + Taller 3D Relief + Liquid Ocean Sphere (renderOrder = 1)
     const earthGeo = new THREE.SphereGeometry(globeRadius, 384, 256);
     const earthMat = new THREE.ShaderMaterial({
       vertexShader: EARTH_SURFACE_VERTEX,
@@ -1616,7 +1884,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     earthMesh.renderOrder = 1;
     globeGroup.add(earthMesh);
 
-    // 1b. Independent 1.054R Valley Zang-Lu (藏露) Drifting Mist Shell (tallest +0.082 mountain peaks pierce ABOVE mist!)
+    // 1b. Independent 1.054R Valley Zang-Lu (藏露) Drifting Mist Shell
     const zangLuMistGeo = new THREE.SphereGeometry(globeRadius * 1.054, 72, 48);
     const zangLuMistMat = new THREE.ShaderMaterial({
       vertexShader: ZANG_LU_MIST_VERTEX,
@@ -1654,7 +1922,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     ridgeBrushMesh.renderOrder = 3;
     globeGroup.add(ridgeBrushMesh);
 
-    // 1c-ocean. Dual-Layer Liquid Ocean-Current Streams + White Sea-Foam & Golden Glint Droplets (renderOrder = 2 & 3)
+    // 1c-ocean. Dual-Layer Liquid Ocean-Current Streams + White Sea-Foam & Golden Glint Droplets
     const oceanArcBudget = budget.tier === "compact" ? 480 : budget.tier === "balanced" ? 680 : 860;
     const oceanRibbonData = buildOceanCurrentRibbons(oceanArcBudget, globeRadius);
     const oceanRibbonGeo = new THREE.BufferGeometry();
@@ -1701,8 +1969,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     oceanCurrentPoints.renderOrder = 3;
     globeGroup.add(oceanCurrentPoints);
 
-    // 1d. Taller 3D-Terrain-Matched Clustered Headland Droplets, Mountain Mist/Motes & Ascending Golden City Embers (renderOrder = 4)
-    const sumiParticleBudget = budget.tier === "compact" ? 2600 : budget.tier === "balanced" ? 3600 : 4600;
+    // 1d. 4-Family 3D-Terrain-Matched Particles (Coast, Mountain Mist/Motes, Golden Cities, Biome Snow/Grass/Sand)
+    const sumiParticleBudget = budget.tier === "compact" ? 2700 : budget.tier === "balanced" ? 3800 : 4800;
     const sumiPartData = buildRouteASumiParticles(sumiParticleBudget, globeRadius);
     const sumiParticleGeo = new THREE.BufferGeometry();
     sumiParticleGeo.setAttribute("position", new THREE.BufferAttribute(sumiPartData.positions, 3));
@@ -1724,6 +1992,118 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     const sumiParticlePoints = new THREE.Points(sumiParticleGeo, sumiParticleMat);
     sumiParticlePoints.renderOrder = 4;
     globeGroup.add(sumiParticlePoints);
+
+    // 1e. Dedicated 3D Click Fountain Burst Pool (3 slots x 72 particles = 216 dynamic splash particles!)
+    const BURST_SLOTS = 3;
+    const BURST_PER_CLICK = 72;
+    const BURST_TOTAL = BURST_SLOTS * BURST_PER_CLICK;
+    const burstOrigins = new Float32Array(BURST_TOTAL * 3);
+    const burstVels = new Float32Array(BURST_TOTAL * 3);
+    const burstColors = new Float32Array(BURST_TOTAL * 3);
+    const burstBirths = new Float32Array(BURST_TOTAL).fill(-10);
+    const burstSizes = new Float32Array(BURST_TOTAL);
+
+    const clickBurstGeo = new THREE.BufferGeometry();
+    // Dummy position attribute required by Three.js Points pipeline
+    const burstOriginAttr = new THREE.BufferAttribute(burstOrigins, 3);
+    const burstVelAttr = new THREE.BufferAttribute(burstVels, 3);
+    const burstColorAttr = new THREE.BufferAttribute(burstColors, 3);
+    const burstBirthAttr = new THREE.BufferAttribute(burstBirths, 1);
+    const burstSizeAttr = new THREE.BufferAttribute(burstSizes, 1);
+    clickBurstGeo.setAttribute("position", burstOriginAttr);
+    clickBurstGeo.setAttribute("aOrigin", burstOriginAttr);
+    clickBurstGeo.setAttribute("aVelocity", burstVelAttr);
+    clickBurstGeo.setAttribute("color", burstColorAttr);
+    clickBurstGeo.setAttribute("aBirth", burstBirthAttr);
+    clickBurstGeo.setAttribute("aSize", burstSizeAttr);
+
+    const clickBurstMat = new THREE.ShaderMaterial({
+      vertexShader: CLICK_BURST_VERTEX,
+      fragmentShader: CLICK_BURST_FRAGMENT,
+      uniforms: sharedUniforms,
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+    });
+    const clickBurstPoints = new THREE.Points(clickBurstGeo, clickBurstMat);
+    clickBurstPoints.frustumCulled = false;
+    clickBurstPoints.renderOrder = 6;
+    globeGroup.add(clickBurstPoints);
+
+    let nextClickSlot = 0;
+    const clickBirthTimes = [-10, -10, -10];
+    const spawnClickEffect = (localUnitHit: THREE.Vector3) => {
+      const slot = nextClickSlot;
+      nextClickSlot = (nextClickSlot + 1) % BURST_SLOTS;
+      clickBirthTimes[slot] = clockTime;
+      if (slot === 0) sharedUniforms.uClickC0.value.copy(localUnitHit);
+      else if (slot === 1) sharedUniforms.uClickC1.value.copy(localUnitHit);
+      else sharedUniforms.uClickC2.value.copy(localUnitHit);
+
+      // Construct local orthonormal tangent basis (t1, t2) around localUnitHit
+      const refUp = Math.abs(localUnitHit.y) > 0.92 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+      const t1 = new THREE.Vector3().crossVectors(refUp, localUnitHit).normalize();
+      const t2 = new THREE.Vector3().crossVectors(localUnitHit, t1).normalize();
+      const baseOrigin = localUnitHit.clone().multiplyScalar(globeRadius * 1.032);
+
+      const baseIdx = slot * BURST_PER_CLICK;
+      for (let p = 0; p < BURST_PER_CLICK; p += 1) {
+        const idx = baseIdx + p;
+        const az = (p / BURST_PER_CLICK) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+        const tangSpeed = 0.08 + Math.random() * 0.28;
+        const radSpeed = 0.10 + Math.random() * 0.24;
+
+        burstOrigins[idx * 3] = baseOrigin.x;
+        burstOrigins[idx * 3 + 1] = baseOrigin.y;
+        burstOrigins[idx * 3 + 2] = baseOrigin.z;
+
+        const vx =
+          localUnitHit.x * radSpeed +
+          (t1.x * Math.cos(az) + t2.x * Math.sin(az)) * tangSpeed;
+        const vy =
+          localUnitHit.y * radSpeed +
+          (t1.y * Math.cos(az) + t2.y * Math.sin(az)) * tangSpeed;
+        const vz =
+          localUnitHit.z * radSpeed +
+          (t1.z * Math.cos(az) + t2.z * Math.sin(az)) * tangSpeed;
+        burstVels[idx * 3] = vx;
+        burstVels[idx * 3 + 1] = vy;
+        burstVels[idx * 3 + 2] = vz;
+
+        const roll = p % 10;
+        if (roll < 4) {
+          // Luminous warm gold-ivory starlight sparks!
+          burstColors[idx * 3] = 0.99;
+          burstColors[idx * 3 + 1] = 0.86;
+          burstColors[idx * 3 + 2] = 0.44;
+          burstSizes[idx] = 3.2 + Math.random() * 3.4;
+        } else if (roll < 7) {
+          // Pure white sea-spray / snow-blossom droplets!
+          burstColors[idx * 3] = 0.97;
+          burstColors[idx * 3 + 1] = 0.99;
+          burstColors[idx * 3 + 2] = 0.98;
+          burstSizes[idx] = 2.6 + Math.random() * 2.8;
+        } else if (roll < 9) {
+          // Crisp charred-ink Fei-Mo calligraphy splatters!
+          burstColors[idx * 3] = 0.08;
+          burstColors[idx * 3 + 1] = 0.10;
+          burstColors[idx * 3 + 2] = 0.12;
+          burstSizes[idx] = 2.4 + Math.random() * 2.8;
+        } else {
+          // Restrained vermilion cinnabar-seal spark accent!
+          burstColors[idx * 3] = 0.86;
+          burstColors[idx * 3 + 1] = 0.25;
+          burstColors[idx * 3 + 2] = 0.19;
+          burstSizes[idx] = 2.8 + Math.random() * 2.4;
+        }
+        burstBirths[idx] = clockTime;
+      }
+      burstOriginAttr.needsUpdate = true;
+      burstVelAttr.needsUpdate = true;
+      burstColorAttr.needsUpdate = true;
+      burstBirthAttr.needsUpdate = true;
+      burstSizeAttr.needsUpdate = true;
+    };
 
     const cloudGeo = new THREE.SphereGeometry(globeRadius * 1.018, 72, 48);
     const cloudMat = new THREE.ShaderMaterial({
@@ -2091,6 +2471,7 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       oceanRibbonMesh.visible = sceneRevealed;
       oceanCurrentPoints.visible = sceneRevealed;
       sumiParticlePoints.visible = sceneRevealed;
+      clickBurstPoints.visible = sceneRevealed;
       cloudMesh.visible = false;
       landPoints.visible = sceneRevealed;
       mistPoints.visible = false;
@@ -2098,13 +2479,36 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       auraMesh.visible = false;
       weatherPoints.visible = showWeatherRef.current && mistEase > 0.005;
 
-      const cEase = 1 - Math.exp(-9.0 * dt);
+      // Update 4-node lagged 3D cursor trail & 3-slot click shockwave ages!
+      const cEase = 1 - Math.exp(-10.0 * dt);
       cursorStrengthRef.current += (cursorStrengthTargetRef.current - cursorStrengthRef.current) * cEase;
-      cursorStrengthTargetRef.current *= Math.exp(-2.6 * dt);
-      cursorVelLocalRef.current.multiplyScalar(Math.exp(-6.5 * dt));
-      sharedUniforms.uCursorLocal.value.lerp(cursorLocalRef.current, Math.min(1, dt * 14.0));
+      cursorStrengthTargetRef.current *= Math.exp(-2.2 * dt);
+      cursorVelLocalRef.current.multiplyScalar(Math.exp(-6.0 * dt));
+      sharedUniforms.uCursorLocal.value.lerp(cursorLocalRef.current, Math.min(1, dt * 16.0));
+      sharedUniforms.uTrailP0.value.lerp(sharedUniforms.uCursorLocal.value, Math.min(1, dt * 11.0));
+      sharedUniforms.uTrailP1.value.lerp(sharedUniforms.uTrailP0.value, Math.min(1, dt * 8.0));
+      sharedUniforms.uTrailP2.value.lerp(sharedUniforms.uTrailP1.value, Math.min(1, dt * 5.8));
+      sharedUniforms.uTrailP3.value.lerp(sharedUniforms.uTrailP2.value, Math.min(1, dt * 4.2));
       sharedUniforms.uCursorVelLocal.value.copy(cursorVelLocalRef.current);
       sharedUniforms.uCursorStrength.value = reducedMotion ? 0.0 : cursorStrengthRef.current;
+
+      let hasActiveClickWave = false;
+      const age0 = clickBirthTimes[0] >= 0 ? clockTime - clickBirthTimes[0] : -1;
+      const age1 = clickBirthTimes[1] >= 0 ? clockTime - clickBirthTimes[1] : -1;
+      const age2 = clickBirthTimes[2] >= 0 ? clockTime - clickBirthTimes[2] : -1;
+      sharedUniforms.uClickAges.value.set(
+        age0 >= 0 && age0 < 2.0 ? age0 : -1,
+        age1 >= 0 && age1 < 2.0 ? age1 : -1,
+        age2 >= 0 && age2 < 2.0 ? age2 : -1
+      );
+      if (
+        (age0 >= 0 && age0 < 2.0) ||
+        (age1 >= 0 && age1 < 2.0) ||
+        (age2 >= 0 && age2 < 2.0)
+      ) {
+        hasActiveClickWave = true;
+      }
+
       for (const lMat of orbitLineMats) {
         lMat.opacity = showInkMistRef.current ? 0.046 : 0.0;
       }
@@ -2351,6 +2755,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       if (
         !reducedMotion ||
         poseSettling ||
+        hasActiveClickWave ||
+        cursorStrengthRef.current > 0.005 ||
         targetRotRef.current ||
         pulseBoostRef.current > 0.01 ||
         (watercolorLoaded && watercolorReady < 1.0) ||
@@ -2377,6 +2783,33 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
     let lastY = 0;
     let lastMs = 0;
     let totalMove = 0;
+
+    const raycastGlobeLocal = (clientX: number, clientY: number): THREE.Vector3 | null => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+      const ndcY = -(((clientY - rect.top) / rect.height) * 2 - 1);
+      const rayOrigin = camera.position;
+      const rayDir = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera).sub(rayOrigin).normalize();
+      const sphereCenter = globeGroup.position;
+      const worldR = globeRadius * globeGroup.scale.x;
+      const ocX = rayOrigin.x - sphereCenter.x;
+      const ocY = rayOrigin.y - sphereCenter.y;
+      const ocZ = rayOrigin.z - sphereCenter.z;
+      const bHalf = ocX * rayDir.x + ocY * rayDir.y + ocZ * rayDir.z;
+      const cTerm = ocX * ocX + ocY * ocY + ocZ * ocZ - worldR * worldR;
+      const disc = bHalf * bHalf - cTerm;
+      if (disc < 0) return null;
+      const tHit = -bHalf - Math.sqrt(disc);
+      if (tHit <= 0) return null;
+      const worldHit = new THREE.Vector3(
+        rayOrigin.x + rayDir.x * tHit,
+        rayOrigin.y + rayDir.y * tHit,
+        rayOrigin.z + rayDir.z * tHit
+      );
+      globeGroup.updateMatrixWorld();
+      return globeGroup.worldToLocal(worldHit).normalize();
+    };
 
     const hitTestHub = (clientX: number, clientY: number): RegionHub | null => {
       const rect = canvas.getBoundingClientRect();
@@ -2423,33 +2856,26 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
         cursorParallaxRef.current = { x: ndcX, y: -ndcY };
 
         if (!reducedMotion) {
-          const rayOrigin = camera.position;
-          const rayDir = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(camera).sub(rayOrigin).normalize();
-          const sphereCenter = globeGroup.position;
-          const worldR = globeRadius * globeGroup.scale.x;
-          const ocX = rayOrigin.x - sphereCenter.x;
-          const ocY = rayOrigin.y - sphereCenter.y;
-          const ocZ = rayOrigin.z - sphereCenter.z;
-          const bHalf = ocX * rayDir.x + ocY * rayDir.y + ocZ * rayDir.z;
-          const cTerm = ocX * ocX + ocY * ocY + ocZ * ocZ - worldR * worldR;
-          const disc = bHalf * bHalf - cTerm;
-          if (disc >= 0) {
-            const tHit = -bHalf - Math.sqrt(disc);
-            if (tHit > 0) {
-              const worldHit = new THREE.Vector3(
-                rayOrigin.x + rayDir.x * tHit,
-                rayOrigin.y + rayDir.y * tHit,
-                rayOrigin.z + rayDir.z * tHit
-              );
-              const localHit = globeGroup.worldToLocal(worldHit).normalize();
-              const moveDelta = localHit.clone().sub(cursorLocalRef.current);
-              if (moveDelta.lengthSq() < 0.35) {
-                cursorVelLocalRef.current.lerp(moveDelta.multiplyScalar(6.5), 0.45);
-              }
-              cursorLocalRef.current.copy(localHit);
-              cursorStrengthTargetRef.current = Math.min(1.0, 0.45 + cursorVelLocalRef.current.length() * 0.85);
-              startRaf();
+          const localHit = raycastGlobeLocal(e.clientX, e.clientY);
+          if (localHit) {
+            const wasInactive = cursorStrengthRef.current < 0.02;
+            const moveDelta = localHit.clone().sub(cursorLocalRef.current);
+            if (!wasInactive && moveDelta.lengthSq() < 0.35) {
+              cursorVelLocalRef.current.lerp(moveDelta.multiplyScalar(7.5), 0.48);
             }
+            cursorLocalRef.current.copy(localHit);
+            if (wasInactive) {
+              sharedUniforms.uCursorLocal.value.copy(localHit);
+              sharedUniforms.uTrailP0.value.copy(localHit);
+              sharedUniforms.uTrailP1.value.copy(localHit);
+              sharedUniforms.uTrailP2.value.copy(localHit);
+              sharedUniforms.uTrailP3.value.copy(localHit);
+            }
+            cursorStrengthTargetRef.current = Math.min(
+              1.0,
+              0.56 + cursorVelLocalRef.current.length() * 0.90
+            );
+            startRaf();
           }
         }
       }
@@ -2498,6 +2924,14 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
 
       const moved = Math.max(totalMove, Math.hypot(e.clientX - startX, e.clientY - startY));
       if (moved < 7) {
+        // Trigger 3D Surface Shockwave + Fountain Splash Particle Burst anywhere on the Earth!
+        if (!reducedMotion) {
+          const clickHit = raycastGlobeLocal(e.clientX, e.clientY);
+          if (clickHit) {
+            spawnClickEffect(clickHit);
+            pulseBoostRef.current = Math.max(pulseBoostRef.current, 0.85);
+          }
+        }
         const hit = hitTestHub(e.clientX, e.clientY);
         if (hit) {
           onSelectHubRef.current(hit);
@@ -2556,6 +2990,8 @@ export const LivingAtlasScene: React.FC<LivingAtlasSceneProps> = ({
       oceanCurrentMat.dispose();
       sumiParticleGeo.dispose();
       sumiParticleMat.dispose();
+      clickBurstGeo.dispose();
+      clickBurstMat.dispose();
       cloudGeo.dispose();
       cloudMat.dispose();
       auraGeo.dispose();
