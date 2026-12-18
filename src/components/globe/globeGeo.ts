@@ -92,7 +92,6 @@ interface OrbitalRibbonSpec {
 }
 
 const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
-  // Primary lower-left to upper-right sweeping ink trajectory
   {
     rotX: 0.42,
     rotY: -0.35,
@@ -105,7 +104,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.028,
     hasLine: true,
   },
-  // Counter-tilted equatorial wisp wrapping right limb
   {
     rotX: -0.38,
     rotY: 0.28,
@@ -118,7 +116,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.024,
     hasLine: true,
   },
-  // High polar-tilt calligraphic loop echoing gallery sketch lines
   {
     rotX: 0.78,
     rotY: 0.46,
@@ -131,7 +128,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.028,
     hasLine: true,
   },
-  // Diagonal lower arc hugging the southern ink cloud
   {
     rotX: -0.66,
     rotY: -0.42,
@@ -144,7 +140,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.032,
     hasLine: true,
   },
-  // Outer wispy halo orbit (sparse expressive ink droplets)
   {
     rotX: 0.18,
     rotY: 0.65,
@@ -157,7 +152,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.036,
     hasLine: true,
   },
-  // Inner hugging silhouette current
   {
     rotX: -0.22,
     rotY: -0.58,
@@ -170,7 +164,6 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     spread: 0.020,
     hasLine: false,
   },
-  // High crest ribbon gliding behind northern hemisphere
   {
     rotX: 0.56,
     rotY: -0.72,
@@ -346,7 +339,7 @@ function getLandSampler(): LandSampler {
 
   for (let row = 0; row < ATLAS_HEIGHT; row += 1) {
     const lat = 90 - ((row + 0.5) / ATLAS_HEIGHT) * 180;
-    const areaWeight = Math.max(0.08, Math.cos(lat * DEG2RAD));
+    const areaWeight = Math.max(0.02, Math.cos(lat * DEG2RAD));
     for (let col = 0; col < ATLAS_WIDTH; col += 1) {
       if (atlas[row * ATLAS_WIDTH + col] === 0) continue;
 
@@ -397,9 +390,6 @@ function pickCell(
   return cells[lo];
 }
 
-/**
- * Pass 1: Overlapping painterly Sumi-e ink-wash blots pooling inside continents.
- */
 export function buildSumiWashParticles(
   targetCount: number,
   radius = 1.18
@@ -444,10 +434,6 @@ export function buildSumiWashParticles(
   return { positions, colors, sizes, phases, count: targetCount };
 }
 
-/**
- * Continental pine-soot & ivory micro-granulation shell strictly inside landmasses.
- * Preserves |R - B| < 0.08 invariant across every particle.
- */
 export function buildInkLandParticles(
   targetCount: number,
   radius = 1.18
@@ -479,9 +465,9 @@ export function buildInkLandParticles(
     const baseLng = (cell.col / ATLAS_WIDTH) * 360 - 180;
     const baseLat = 90 - (cell.row / ATLAS_HEIGHT) * 180;
     const lng = baseLng + rng() * cellLngStep;
-    const lat = Math.max(-85, Math.min(85, baseLat - rng() * cellLatStep));
+    const lat = Math.max(-86, Math.min(85, baseLat - rng() * cellLatStep));
 
-    const rShell = radius * (1.012 + rng() * 0.006);
+    const rShell = radius * (1.014 + rng() * 0.006);
     const vec = latLngToVector3(lat, lng, rShell);
     positions[i * 3] = vec.x;
     positions[i * 3 + 1] = vec.y;
@@ -493,7 +479,11 @@ export function buildInkLandParticles(
     let rgb: number[];
     let sz: number;
 
-    if (isCoast && Math.abs(lat) < 48 && speck < 0.04) {
+    if (lat < -60) {
+      // Polar frost-ivory stipples on Antarctica
+      rgb = paleTea;
+      sz = 0.80 + rng() * 0.70;
+    } else if (isCoast && Math.abs(lat) < 48 && speck < 0.04) {
       rgb = ivoryPinpoint;
       sz = 1.05 + rng() * 0.85;
     } else if (wash < 0.32) {
@@ -520,10 +510,6 @@ export function buildInkLandParticles(
   return { positions, colors, sizes, phases, count: targetCount };
 }
 
-/**
- * Choreographed tangential orbital Fei-Mo (飞墨) ribbon droplets (80%) + soft asymmetric mist plumes (20%).
- * Tightly bounded to < 1.32R so test invariant (< 1.65R) holds with clean rice-paper margins (zero random pepper!).
- */
 export function buildInkCalligraphySplashes(
   targetCount: number,
   radius = 1.18
@@ -550,7 +536,6 @@ export function buildInkCalligraphySplashes(
       const rIdx = i % ORBITAL_RIBBONS.length;
       const spec = ORBITAL_RIBBONS[rIdx];
       const euler = eulers[rIdx];
-      // Cluster droplets along calligraphic brush-flick nodes along each orbital ribbon!
       const clusterNode = (i % 5) * 0.19 + 0.08;
       const t = Math.max(0.02, Math.min(0.98, clusterNode + (rng() - 0.5) * 0.14));
       evalOrbitalRibbonPoint(spec, t, radius, euler, pt);
@@ -584,10 +569,9 @@ export function buildInkCalligraphySplashes(
       tangents[i * 3 + 1] = tang.y;
       tangents[i * 3 + 2] = tang.z;
     } else {
-      // Soft painterly Sumi-e ink-vapor wash blots (large soft smoke puffs, NOT dark pepper specks!)
       const anchorAngle = i % 2 === 0 ? -2.42 : 0.46;
       const angle = anchorAngle + (rng() - 0.5) * 0.62;
-      const curlRadius = radius * (1.03 + Math.pow(rng(), 1.2) * 0.12);
+      const curlRadius = radius * (1.04 + Math.pow(rng(), 1.2) * 0.12);
       pt.set(
         Math.cos(angle) * curlRadius,
         Math.sin(angle) * curlRadius * 0.94,
@@ -605,7 +589,7 @@ export function buildInkCalligraphySplashes(
       colors[i * 3] = shade + 0.008;
       colors[i * 3 + 1] = shade + 0.004;
       colors[i * 3 + 2] = shade - 0.004;
-      sizes[i] = 7.4 + rng() * 4.8; // Renders via multi-lobe wash blot path (vSize > 6.8)
+      sizes[i] = 7.4 + rng() * 4.8;
       phases[i] = rng() * Math.PI * 2;
       speeds[i] = 0.16 + rng() * 0.28;
       tangents[i * 3] = Math.cos(angle + Math.PI * 0.5) * 0.75;
@@ -617,9 +601,6 @@ export function buildInkCalligraphySplashes(
   return { positions, colors, sizes, phases, speeds, tangents, count: targetCount };
 }
 
-/**
- * Generates 5 ultra-thin curved 3D hairline arcs aligned with the primary calligraphic orbits.
- */
 export function buildCalligraphyCurveLines(radius = 1.18): THREE.Vector3[][] {
   const lines: THREE.Vector3[][] = [];
   const tmp = new THREE.Vector3();
@@ -640,9 +621,6 @@ export function buildCalligraphyCurveLines(radius = 1.18): THREE.Vector3[][] {
   return lines;
 }
 
-/**
- * Swirling painterly Sumi-e cyclone & cloud wisps enveloping the globe surface.
- */
 export function buildInkCloudMistParticles(
   count: number,
   radius = 1.18
@@ -695,9 +673,6 @@ export function buildInkCloudMistParticles(
   return { positions, colors, sizes, phases, speeds, count };
 }
 
-/**
- * Atmospheric climate weather streaks tightly hugging the 1.04R–1.20R shell.
- */
 export function buildWeatherParticles(
   count: number,
   radius = 1.18
@@ -733,9 +708,6 @@ export function buildWeatherParticles(
   return { positions, colors, sizes, phases, speeds, count };
 }
 
-/**
- * Deduplicates bidirectional project connections and computes elevated quadratic Bezier arcs.
- */
 export function buildArcData(
   projects: ProjectItem[],
   radius = 1.18
@@ -757,15 +729,15 @@ export function buildArcData(
       const start = latLngToVector3(
         from.coordinates.lat,
         from.coordinates.lng,
-        radius * 1.032
+        radius * 1.040
       );
       const end = latLngToVector3(
         to.coordinates.lat,
         to.coordinates.lng,
-        radius * 1.032
+        radius * 1.040
       );
       const dist = start.distanceTo(end);
-      const lift = radius * (0.08 + Math.min(0.36, dist * 0.2));
+      const lift = radius * (0.095 + Math.min(0.38, dist * 0.21));
       const mid = start.clone().add(end).multiplyScalar(0.5);
       if (mid.lengthSq() < 1e-4) {
         mid.set(0, 1, 0);
@@ -786,9 +758,6 @@ export function buildArcData(
   return arcs;
 }
 
-/**
- * Generates golden-ivory light pulses gliding continuously along geodesic hub arcs.
- */
 export function buildArcPulseData(
   arcs: ArcLink[],
   sparksPerArc = 2
@@ -829,10 +798,6 @@ export function buildArcPulseData(
   return { positions, colors, sizes, progress, arcIndices, speeds, count };
 }
 
-/**
- * Generates a smoothed 240x120 continental height/mask grid from bundled Natural Earth RLE data
- * so the WebGL globe renders organic watercolor landmasses on Frame 0 before high-res textures arrive.
- */
 export function buildProceduralBaseLandGrid(): Uint8Array {
   const atlas = decodeWorldAtlas();
   const total = ATLAS_WIDTH * ATLAS_HEIGHT;
@@ -1103,12 +1068,6 @@ export function buildRouteARidgeStrokes(
   };
 }
 
-/**
- * Builds 3-Stratum 3D-Elevation-Matched Clustered Sumi-e Particles:
- * - kind 0: Clustered wind-swept coastal headland & archipelago mother-child droplets
- * - kind 1: Elevated 3D mountain-crest Dian-Tai accents + floating mountain-mist vapor puffs
- * - kind 2: Volumetric ascending golden-ivory metropolitan & 6-hub starlight embers
- */
 export function buildRouteASumiParticles(
   maxParticles = SUMI_INK_PARTICLE_COUNT,
   radius = 1.18
@@ -1180,13 +1139,11 @@ export function buildRouteASumiParticles(
 
     kinds[i] = kind;
     if (kind === 2) {
-      // Warm luminous golden-ivory rising metropolitan starlight ember (#FCEAA6 -> #F2BA56)
       colors[i * 3] = 0.96 + 0.035 * tnNorm;
       colors[i * 3 + 1] = 0.78 + 0.16 * tnNorm;
       colors[i * 3 + 2] = 0.40 + 0.36 * tnNorm;
       sizes[i] = 1.85 + szNorm * 2.75;
     } else if (kind === 1 && tnNorm > 0.30) {
-      // Soft charcoal-mist mountain vapor mote hovering above 3D mountain peaks (monochrome <= 0.30)
       const mistTone = 0.255 + (tnNorm - 0.30) * 0.14;
       colors[i * 3] = Math.min(0.295, mistTone + 0.005);
       colors[i * 3 + 1] = Math.min(0.292, mistTone + 0.002);
@@ -1206,8 +1163,8 @@ export function buildRouteASumiParticles(
 }
 
 /**
- * Builds coast-hugging Bezier ocean-current comet droplets (Kuroshio, South China Sea, Indian & Atlantic Gyres).
- * Placed safely at 1.0068R above exact sea level (1.0000R) so zero droplets are occluded by earthMesh!
+ * Builds coast-hugging Bezier ocean-current sea-foam, sun-glint & Huaqing water-eddy droplets (1.0068R).
+ * Luminous white-ivory sea foam (52%) + gilded Kuroshio sun-sparkles (26%) + Huaqing water-ink droplets (22%)!
  */
 export function buildOceanCurrentParticles(
   maxArcs = SUMI_OCEAN_ARC_COUNT,
@@ -1258,20 +1215,26 @@ export function buildOceanCurrentParticles(
       p2s[idx * 3 + 1] = v2.y;
       p2s[idx * 3 + 2] = v2.z;
 
-      // Dual Song Shui-Tu palette: gilded Kuroshio amber-foam glints (38%) + crisp celadon-pine water-ink droplets (62%)!
-      const isGoldGlint = rng() < 0.38;
-      if (isGoldGlint) {
-        colors[idx * 3] = 0.88;
-        colors[idx * 3 + 1] = 0.68;
-        colors[idx * 3 + 2] = 0.30;
+      const roll = rng();
+      if (roll < 0.52) {
+        // Luminous white-ivory sea-foam spray gliding over translucent celadon-Huaqing water!
+        colors[idx * 3] = 0.975;
+        colors[idx * 3 + 1] = 0.985;
+        colors[idx * 3 + 2] = 0.975;
+      } else if (roll < 0.78) {
+        // Sunlit Fu-Guang-Yue-Jin (浮光跃金) golden water shimmer
+        colors[idx * 3] = 0.94;
+        colors[idx * 3 + 1] = 0.79;
+        colors[idx * 3 + 2] = 0.42;
       } else {
-        const shade = rng() * 0.10;
-        colors[idx * 3] = 0.25 + shade;
-        colors[idx * 3 + 1] = 0.34 + shade;
-        colors[idx * 3 + 2] = 0.36 + shade;
+        // Deep Huaqing indigo-celadon water eddy droplet
+        const shade = rng() * 0.08;
+        colors[idx * 3] = 0.22 + shade;
+        colors[idx * 3 + 1] = 0.38 + shade;
+        colors[idx * 3 + 2] = 0.45 + shade;
       }
 
-      sizes[idx] = 2.8 + rng() * 2.4;
+      sizes[idx] = 2.8 + rng() * 2.5;
       phases[idx] = (s / perArc + rng() * 0.28) % 1.0;
       speeds[idx] = (0.075 + spNorm * 0.135) * (0.85 + rng() * 0.30);
     }
@@ -1285,15 +1248,11 @@ export interface OceanCurrentRibbonData {
   normals: Float32Array;
   curveDirs: Float32Array;
   uvs: Float32Array;
-  metas: Float32Array; // (speed, phase, tone, width)
+  metas: Float32Array;
   indices: Uint32Array;
   count: number;
 }
 
-/**
- * Builds 820 sweeping coast-hugging 11-station curved 3D ocean-current silk ribbons at 1.0058R.
- * Renders unmistakable Song Shui-Tu Kuroshio, South China Sea, Gulf Stream & Gyre water-silk streamlines!
- */
 export function buildOceanCurrentRibbons(
   maxArcs = SUMI_OCEAN_ARC_COUNT,
   radius = 1.18
@@ -1331,7 +1290,7 @@ export function buildOceanCurrentRibbons(
     const phase = rng();
     const isWarmCurrent = rng() < 0.28;
     const tone = isWarmCurrent ? 1.0 : 0.0;
-    const wScale = 0.80 + rng() * 0.65;
+    const wScale = 0.85 + rng() * 0.65;
 
     for (let s = 0; s < stations; s += 1) {
       const t = s / (stations - 1);
