@@ -1152,7 +1152,7 @@ export function buildRouteASumiParticles(
     const elev = Math.max(0.01, Math.min(1.0, raw[off + 3] / 30000.0));
     const packed = raw[off + 4];
     const szNorm = Math.max(0.05, Math.min(1.0, ((packed >> 8) & 0xff) / 120.0));
-    const tnNorm = Math.max(0.10, Math.min(0.30, (packed & 0xff) / 200.0));
+    const tnNorm = Math.max(0.035, Math.min(0.26, (packed & 0xff) / 200.0));
 
     const rLat = lat * DEG2RAD;
     const rLng = lng * DEG2RAD;
@@ -1181,7 +1181,7 @@ export function buildRouteASumiParticles(
     ty /= tLen;
     tz /= tLen;
 
-    const rElev = radius * (1.002 + elev * 0.014);
+    const rElev = radius * (1.002 + elev * 0.052);
     positions[i * 3] = nx * rElev;
     positions[i * 3 + 1] = ny * rElev;
     positions[i * 3 + 2] = nz * rElev;
@@ -1197,9 +1197,9 @@ export function buildRouteASumiParticles(
     // Pure deep Song pine-soot monochrome (Jiao-Mo / Nong-Mo in [0.11..0.30], |R - B| < 0.015)
     colors[i * 3] = tnNorm + 0.006;
     colors[i * 3 + 1] = tnNorm + 0.002;
-    colors[i * 3 + 2] = Math.max(0.08, tnNorm - 0.004);
+    colors[i * 3 + 2] = Math.max(0.03, tnNorm - 0.003);
 
-    sizes[i] = 1.15 + szNorm * 1.65;
+    sizes[i] = 1.15 + szNorm * 3.10;
     phases[i] = rng() * Math.PI * 2;
   }
 

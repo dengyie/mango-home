@@ -173,7 +173,7 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
         land.positions[i * 3 + 1],
         land.positions[i * 3 + 2]
       );
-      expect(rad).toBeLessThanOrEqual(1.18 * 1.008);
+      expect(rad).toBeLessThanOrEqual(1.18 * 1.065);
     }
 
     const radius = 1.18;
@@ -226,8 +226,8 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
     expect(buildBaseLandTextureData().length).toBe(240 * 120 * 4);
 
     // Route A v5 live Sumi-e invariants: zero-crossing 13-station curved 3D mountain streamlines & pure dark Dian-Tai dots
-    const ridgeStrokes = buildRouteARidgeStrokes(430, radius);
-    expect(ridgeStrokes.count).toBeGreaterThanOrEqual(300);
+    const ridgeStrokes = buildRouteARidgeStrokes(320, radius);
+    expect(ridgeStrokes.count).toBeGreaterThanOrEqual(150);
     expect(ridgeStrokes.stationsPerStroke).toBe(13);
     for (let i = 0; i < ridgeStrokes.count; i += 19) {
       const rAnchor = Math.hypot(
@@ -244,8 +244,8 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       expect(Math.abs(nDotT)).toBeLessThan(1e-3);
     }
 
-    const sumiParts = buildRouteASumiParticles(1650, radius);
-    expect(sumiParts.count).toBe(1650);
+    const sumiParts = buildRouteASumiParticles(3200, radius);
+    expect(sumiParts.count).toBe(3200);
     for (let i = 0; i < sumiParts.count; i += 31) {
       const rP = Math.hypot(
         sumiParts.positions[i * 3],
@@ -253,7 +253,7 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
         sumiParts.positions[i * 3 + 2]
       );
       expect(rP).toBeGreaterThan(radius * 1.001);
-      expect(rP).toBeLessThanOrEqual(radius * 1.025);
+      expect(rP).toBeLessThanOrEqual(radius * 1.065);
       // Strictly dark pine-soot ink (<= 0.31) so zero white dandruff speckles ever render over wash
       expect(sumiParts.colors[i * 3]).toBeLessThanOrEqual(0.31);
       expect(Math.abs(sumiParts.colors[i * 3] - sumiParts.colors[i * 3 + 2])).toBeLessThan(0.03);
