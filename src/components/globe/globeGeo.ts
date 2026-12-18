@@ -1145,44 +1145,29 @@ export function buildRouteASumiParticles(
 
     kinds[i] = kind;
     if (kind === 3) {
-      if (tnNorm > 0.70) {
-        // Frost-white drifting snow crystal over Antarctica, Greenland, Siberia & Alpine Snowcaps!
-        colors[i * 3] = 0.955;
-        colors[i * 3 + 1] = 0.972;
-        colors[i * 3 + 2] = 0.985;
-        sizes[i] = 1.75 + szNorm * 2.15;
-      } else if (tnNorm > 0.35) {
-        // Song Qianli-Jiangshan malachite & meadow-green Dian-Tai moss accent!
-        const gVar = (tnNorm - 0.35) / 0.35;
-        colors[i * 3] = 0.25 + 0.14 * gVar;
-        colors[i * 3 + 1] = 0.50 + 0.15 * gVar;
-        colors[i * 3 + 2] = 0.30 + 0.10 * gVar;
-        sizes[i] = 1.85 + szNorm * 2.25;
-      } else {
-        // Weathered Gobi / Sahara ash-sand dust mote!
-        const dVar = tnNorm / 0.35;
-        colors[i * 3] = 0.62 + 0.12 * dVar;
-        colors[i * 3 + 1] = 0.60 + 0.11 * dVar;
-        colors[i * 3 + 2] = 0.55 + 0.09 * dVar;
-        sizes[i] = 1.55 + szNorm * 2.05;
-      }
+      // Pure Song-Dynasty warm tea-sumi & pine-soot interior foothill stipple (R >= G >= B, zero green/cyan!)
+      const teaTone = 0.18 + Math.min(0.24, tnNorm * 0.52);
+      colors[i * 3] = teaTone + 0.012;
+      colors[i * 3 + 1] = teaTone + 0.004;
+      colors[i * 3 + 2] = Math.max(0.04, teaTone - 0.008);
+      sizes[i] = 1.15 + szNorm * 1.65;
     } else if (kind === 2) {
       colors[i * 3] = 0.96 + 0.035 * tnNorm;
       colors[i * 3 + 1] = 0.78 + 0.16 * tnNorm;
       colors[i * 3 + 2] = 0.40 + 0.36 * tnNorm;
-      sizes[i] = 1.85 + szNorm * 2.75;
+      sizes[i] = 1.75 + szNorm * 2.55;
     } else if (kind === 1 && tnNorm > 0.30) {
-      const mistTone = 0.255 + (tnNorm - 0.30) * 0.14;
-      colors[i * 3] = Math.min(0.295, mistTone + 0.005);
-      colors[i * 3 + 1] = Math.min(0.292, mistTone + 0.002);
-      colors[i * 3 + 2] = Math.max(0.03, mistTone - 0.004);
-      sizes[i] = 4.6 + szNorm * 2.6;
+      const mistTone = 0.245 + (tnNorm - 0.30) * 0.12;
+      colors[i * 3] = Math.min(0.295, mistTone + 0.008);
+      colors[i * 3 + 1] = Math.min(0.290, mistTone + 0.002);
+      colors[i * 3 + 2] = Math.max(0.03, mistTone - 0.006);
+      sizes[i] = 4.4 + szNorm * 2.4;
     } else {
-      const inkTone = Math.min(0.26, tnNorm);
-      colors[i * 3] = inkTone + 0.005;
-      colors[i * 3 + 1] = inkTone + 0.002;
-      colors[i * 3 + 2] = Math.max(0.03, inkTone - 0.003);
-      sizes[i] = kind === 1 ? 1.35 + szNorm * 2.25 : 1.25 + szNorm * 3.15;
+      const inkTone = Math.min(0.24, tnNorm);
+      colors[i * 3] = inkTone + 0.008;
+      colors[i * 3 + 1] = inkTone + 0.003;
+      colors[i * 3 + 2] = Math.max(0.03, inkTone - 0.004);
+      sizes[i] = kind === 1 ? 1.30 + szNorm * 2.10 : 1.25 + szNorm * 2.95;
     }
     phases[i] = rng() * Math.PI * 2;
   }
@@ -1240,26 +1225,20 @@ export function buildOceanCurrentParticles(
       p2s[idx * 3 + 2] = v2.z;
 
       const roll = rng();
-      if (roll < 0.46) {
-        // Song Huaqing-Sumi translucent water-ripple ink droplets (visible on #F5F3EF Xuan paper!)
-        const shade = rng() * 0.08;
-        colors[idx * 3] = 0.25 + shade;
-        colors[idx * 3 + 1] = 0.35 + shade;
-        colors[idx * 3 + 2] = 0.41 + shade;
-      } else if (roll < 0.76) {
-        // Crisp dilute pine-soot water-eddy ticks (清墨水纹点)
-        const shade = rng() * 0.09;
-        colors[idx * 3] = 0.20 + shade;
-        colors[idx * 3 + 1] = 0.22 + shade;
-        colors[idx * 3 + 2] = 0.25 + shade;
+      if (roll < 0.86) {
+        // Warm dilute Song tea-sumi water-eddy micro-ticks (淡茶宿墨水纹微点, R >= G >= B)
+        const shade = 0.32 + rng() * 0.14;
+        colors[idx * 3] = shade + 0.012;
+        colors[idx * 3 + 1] = shade + 0.004;
+        colors[idx * 3 + 2] = shade - 0.008;
       } else {
-        // Subtle burnished mud-gold water shimmer (泥金浮光)
-        colors[idx * 3] = 0.80;
-        colors[idx * 3 + 1] = 0.63;
-        colors[idx * 3 + 2] = 0.29;
+        // Whisper-subtle antique amber water shimmer (古宣泥金微光)
+        colors[idx * 3] = 0.78;
+        colors[idx * 3 + 1] = 0.65;
+        colors[idx * 3 + 2] = 0.42;
       }
 
-      sizes[idx] = 2.1 + rng() * 2.1;
+      sizes[idx] = 1.35 + rng() * 1.35;
       phases[idx] = (s / perArc + rng() * 0.28) % 1.0;
       speeds[idx] = (0.075 + spNorm * 0.135) * (0.85 + rng() * 0.30);
     }
