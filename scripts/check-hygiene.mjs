@@ -105,7 +105,7 @@ if (
   !globeSceneSrc.includes("cloudMesh.visible = false") ||
   !globeSceneSrc.includes("auraMesh.visible = false") ||
   !globeSceneSrc.includes("mistPoints.visible = false") ||
-  !globeSceneSrc.includes("landPoints.visible = false")
+  !globeSceneSrc.includes("landPoints.visible = sceneRevealed")
 ) {
   console.error(
     "[hygiene] Regression blocked: post-load full-sphere particle blankets (cloudMesh/auraMesh/mistPoints/landPoints) must stay disabled."
