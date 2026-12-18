@@ -130,6 +130,15 @@ if (
   process.exit(1);
 }
 
+if (
+  globeSceneSrc.includes("uTrailP0") ||
+  globeSceneSrc.includes("uCursorStrength") ||
+  globeSceneSrc.includes("cursorParallaxRef")
+) {
+  console.error("[hygiene] Regression blocked: mouse-move cursor trails/ghosting must stay disabled on the globe.");
+  process.exit(1);
+}
+
 const indexHtmlSrc = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
 const texUrlMatch = globeSceneSrc.match(/\/textures\/earth-sumi-watercolor\.webp(?:\?[^"']+)?/);
 if (!texUrlMatch || !indexHtmlSrc.includes(texUrlMatch[0])) {

@@ -261,16 +261,21 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       );
       expect(rP).toBeGreaterThan(radius * 1.001);
       expect(rP).toBeLessThanOrEqual(radius * 1.14);
+      const pr = sumiParts.colors[i * 3];
+      const pg = sumiParts.colors[i * 3 + 1];
+      const pb = sumiParts.colors[i * 3 + 2];
+      // Strict Song-Dynasty warm pine-soot / tea-umber / golden-ivory law: R >= G >= B (zero green or cyan!)
+      expect(pr).toBeGreaterThanOrEqual(pg - 1e-4);
+      expect(pg).toBeGreaterThanOrEqual(pb - 1e-4);
       if (sumiParts.kinds[i] > 2.5) {
-        // Biome Spirit Particles: frost-white snow crystals, Song malachite green, or desert ash-sand
-        expect(sumiParts.colors[i * 3]).toBeGreaterThanOrEqual(0.20);
-        expect(sumiParts.colors[i * 3 + 1]).toBeGreaterThanOrEqual(0.45);
+        // Interior foothill warm tea-sumi stipple
+        expect(pr).toBeLessThanOrEqual(0.46);
       } else if (sumiParts.kinds[i] > 1.5) {
         // Ascending golden-ivory city embers
-        expect(sumiParts.colors[i * 3]).toBeGreaterThan(sumiParts.colors[i * 3 + 2]);
+        expect(pr).toBeGreaterThan(pb + 0.15);
       } else {
-        expect(sumiParts.colors[i * 3]).toBeLessThanOrEqual(0.31);
-        expect(Math.abs(sumiParts.colors[i * 3] - sumiParts.colors[i * 3 + 2])).toBeLessThan(0.03);
+        expect(pr).toBeLessThanOrEqual(0.31);
+        expect(Math.abs(pr - pb)).toBeLessThan(0.03);
       }
     }
 
