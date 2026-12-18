@@ -261,7 +261,11 @@ describe("Living Particle Atlas Phase 1 First-Fold & Sumi-e Theme", () => {
       );
       expect(rP).toBeGreaterThan(radius * 1.001);
       expect(rP).toBeLessThanOrEqual(radius * 1.14);
-      if (sumiParts.kinds[i] > 1.5) {
+      if (sumiParts.kinds[i] > 2.5) {
+        // Biome Spirit Particles: frost-white snow crystals, Song malachite green, or desert ash-sand
+        expect(sumiParts.colors[i * 3]).toBeGreaterThanOrEqual(0.20);
+        expect(sumiParts.colors[i * 3 + 1]).toBeGreaterThanOrEqual(0.45);
+      } else if (sumiParts.kinds[i] > 1.5) {
         // Ascending golden-ivory city embers
         expect(sumiParts.colors[i * 3]).toBeGreaterThan(sumiParts.colors[i * 3 + 2]);
       } else {
