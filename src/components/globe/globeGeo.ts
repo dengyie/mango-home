@@ -3,6 +3,8 @@ import { ATLAS_HEIGHT, ATLAS_WIDTH, decodeWorldAtlas } from "./worldAtlasData";
 import {
   SUMI_INK_PARTICLE_B64,
   SUMI_INK_PARTICLE_COUNT,
+  SUMI_OCEAN_ARC_B64,
+  SUMI_OCEAN_ARC_COUNT,
   SUMI_RIDGE_STROKE_B64,
   SUMI_RIDGE_STROKE_COUNT,
   SUMI_RIDGE_STROKE_STRIDE,
@@ -100,7 +102,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: 0.02,
     arcStart: -2.4,
     arcSpan: 5.5,
-    spread: 0.032,
+    spread: 0.028,
     hasLine: true,
   },
   // Counter-tilted equatorial wisp wrapping right limb
@@ -113,7 +115,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: -0.04,
     arcStart: -1.6,
     arcSpan: 5.1,
-    spread: 0.028,
+    spread: 0.024,
     hasLine: true,
   },
   // High polar-tilt calligraphic loop echoing gallery sketch lines
@@ -126,7 +128,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: 0.05,
     arcStart: -0.8,
     arcSpan: 4.8,
-    spread: 0.034,
+    spread: 0.028,
     hasLine: true,
   },
   // Diagonal lower arc hugging the southern ink cloud
@@ -139,7 +141,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: -0.06,
     arcStart: 0.4,
     arcSpan: 4.9,
-    spread: 0.038,
+    spread: 0.032,
     hasLine: true,
   },
   // Outer wispy halo orbit (sparse expressive ink droplets)
@@ -152,7 +154,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: 0.01,
     arcStart: -2.1,
     arcSpan: 5.4,
-    spread: 0.045,
+    spread: 0.036,
     hasLine: true,
   },
   // Inner hugging silhouette current
@@ -165,7 +167,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: 0.03,
     arcStart: 0,
     arcSpan: Math.PI * 2,
-    spread: 0.022,
+    spread: 0.020,
     hasLine: false,
   },
   // High crest ribbon gliding behind northern hemisphere
@@ -178,7 +180,7 @@ const ORBITAL_RIBBONS: readonly OrbitalRibbonSpec[] = [
     offsetY: 0.04,
     arcStart: -1.2,
     arcSpan: 4.4,
-    spread: 0.042,
+    spread: 0.034,
     hasLine: false,
   },
 ];
@@ -239,7 +241,7 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
       grainCount: 4200,
       mistCount: 800,
       weatherCount: 680,
-      splashCount: 440,
+      splashCount: 380,
       spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
@@ -254,7 +256,7 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
       grainCount: 2400,
       mistCount: 450,
       weatherCount: 400,
-      splashCount: 240,
+      splashCount: 210,
       spiritCount: 0,
       arcSparksPerArc: 1,
       tier: "compact",
@@ -266,7 +268,7 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
       grainCount: 4200,
       mistCount: 800,
       weatherCount: 680,
-      splashCount: 440,
+      splashCount: 380,
       spiritCount: 0,
       arcSparksPerArc: 2,
       tier: "balanced",
@@ -274,10 +276,10 @@ export function getParticleBudget(reducedMotion = false): ParticleBudget {
   }
   return {
     washCount: 3600,
-    grainCount: 6200,
+    grainCount: 5400,
     mistCount: 1100,
     weatherCount: 950,
-    splashCount: 640,
+    splashCount: 520,
     spiritCount: 0,
     arcSparksPerArc: 2,
     tier: "gallery",
@@ -443,10 +445,7 @@ export function buildSumiWashParticles(
 }
 
 /**
- * Three-band Sumi-e land particle shell:
- * 1) Crisp coastline ink-dust stipple (32%)
- * 2) Five-tone continental granulation + warm ivory starlight pinpoints (40%)
- * 3) Rim-dissolution & escape ink-splatter halo flaking off into Xuan paper (28%)
+ * Continental pine-soot & ivory micro-granulation shell strictly inside landmasses.
  * Preserves |R - B| < 0.08 invariant across every particle.
  */
 export function buildInkLandParticles(
@@ -461,16 +460,15 @@ export function buildInkLandParticles(
   const sizes = new Float32Array(targetCount);
   const phases = new Float32Array(targetCount);
 
-  // Song-dynasty warm pine-soot & tea-umber micro-stipples (R >= G >= B, |R - B| < 0.08 invariant)
-  const deepPine = [0.235, 0.220, 0.196];
-  const warmUmber = [0.345, 0.326, 0.296];
-  const midTea = [0.495, 0.472, 0.438];
-  const paleTea = [0.665, 0.642, 0.605];
+  const deepPine = [0.215, 0.204, 0.184];
+  const warmUmber = [0.335, 0.318, 0.292];
+  const midTea = [0.485, 0.464, 0.432];
+  const paleTea = [0.655, 0.634, 0.600];
   const ivoryPinpoint = [0.98, 0.956, 0.908];
 
   const cellLngStep = 360 / ATLAS_WIDTH;
   const cellLatStep = 180 / ATLAS_HEIGHT;
-  const coastSplit = Math.floor(targetCount * 0.28);
+  const coastSplit = Math.floor(targetCount * 0.24);
 
   for (let i = 0; i < targetCount; i += 1) {
     const isCoast = i < coastSplit && sampler.coastCells.length > 0;
@@ -483,8 +481,7 @@ export function buildInkLandParticles(
     const lng = baseLng + rng() * cellLngStep;
     const lat = Math.max(-85, Math.min(85, baseLat - rng() * cellLatStep));
 
-    // Strictly bounded inside continental surface (zero outer escaping black confetti gravel)
-    const rShell = radius * (1.001 + rng() * 0.004);
+    const rShell = radius * (1.012 + rng() * 0.006);
     const vec = latLngToVector3(lat, lng, rShell);
     positions[i * 3] = vec.x;
     positions[i * 3 + 1] = vec.y;
@@ -501,16 +498,16 @@ export function buildInkLandParticles(
       sz = 1.05 + rng() * 0.85;
     } else if (wash < 0.32) {
       rgb = paleTea;
-      sz = 0.85 + rng() * 0.85;
+      sz = 0.82 + rng() * 0.78;
     } else if (wash < 0.58) {
       rgb = midTea;
-      sz = 0.95 + rng() * 0.95;
+      sz = 0.90 + rng() * 0.88;
     } else if (wash < 0.82) {
       rgb = warmUmber;
-      sz = 1.0 + rng() * 1.05;
+      sz = 0.98 + rng() * 0.95;
     } else {
       rgb = deepPine;
-      sz = 1.05 + rng() * 1.1;
+      sz = 1.02 + rng() * 1.0;
     }
 
     colors[i * 3] = rgb[0];
@@ -524,8 +521,8 @@ export function buildInkLandParticles(
 }
 
 /**
- * Dynamic swept Sumi-e ink-splatter currents (60%) + billowing lower-left/right ink-cloud plumes (40%).
- * Tightly bounded to < 1.54R so test invariant (< 1.65R) always holds with pure rice-paper margins.
+ * Choreographed tangential orbital Fei-Mo (飞墨) ribbon droplets (80%) + soft asymmetric mist plumes (20%).
+ * Tightly bounded to < 1.32R so test invariant (< 1.65R) holds with clean rice-paper margins (zero random pepper!).
  */
 export function buildInkCalligraphySplashes(
   targetCount: number,
@@ -545,68 +542,56 @@ export function buildInkCalligraphySplashes(
   const pt = new THREE.Vector3();
   const ptNext = new THREE.Vector3();
   const tang = new THREE.Vector3();
-  const streamSplit = Math.floor(targetCount * 0.35);
-  const maxAllowedRadius = radius * 1.13;
+  const streamSplit = Math.floor(targetCount * 0.82);
+  const maxAllowedRadius = radius * 1.26;
 
   for (let i = 0; i < targetCount; i += 1) {
     if (i < streamSplit) {
       const rIdx = i % ORBITAL_RIBBONS.length;
       const spec = ORBITAL_RIBBONS[rIdx];
       const euler = eulers[rIdx];
-      const t = rng();
+      // Cluster droplets along calligraphic brush-flick nodes along each orbital ribbon!
+      const clusterNode = (i % 5) * 0.19 + 0.08;
+      const t = Math.max(0.02, Math.min(0.98, clusterNode + (rng() - 0.5) * 0.14));
       evalOrbitalRibbonPoint(spec, t, radius, euler, pt);
       evalOrbitalRibbonPoint(spec, Math.min(1, t + 0.008), radius, euler, ptNext);
       tang.copy(ptNext).sub(pt);
       if (tang.lengthSq() < 1e-6) tang.set(0, 1, 0);
       tang.normalize();
 
-      // Calligraphic brush belly: expressive mid-arc splatters tapering toward airy rice-paper margins
       const belly = Math.sin(Math.max(0.05, Math.min(0.95, t)) * Math.PI);
-      const radialScatter = (rng() - 0.5) * spec.spread * radius * (0.58 + belly * 0.85);
-      const lateralScatter = (rng() - 0.5) * spec.spread * radius * (0.58 + belly * 0.78);
+      const radialScatter = (rng() - 0.5) * spec.spread * radius * (0.42 + belly * 0.65);
+      const lateralScatter = (rng() - 0.5) * spec.spread * radius * (0.42 + belly * 0.58);
       const normPt = pt.clone().normalize();
       pt.addScaledVector(normPt, radialScatter);
-      pt.z += lateralScatter * 0.62;
+      pt.z += lateralScatter * 0.45;
       if (pt.length() > maxAllowedRadius) {
         pt.setLength(maxAllowedRadius);
       }
 
-      const shade = 0.18 + rng() * 0.24;
+      const isMother = rng() < 0.14;
+      const shade = isMother ? 0.12 + rng() * 0.12 : 0.24 + rng() * 0.24;
       positions[i * 3] = pt.x;
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
       colors[i * 3] = shade + 0.008;
       colors[i * 3 + 1] = shade + 0.004;
       colors[i * 3 + 2] = shade - 0.004;
-      sizes[i] = 1.35 + rng() * 1.65;
+      sizes[i] = isMother ? 3.2 + rng() * 1.6 : 1.25 + rng() * 1.35;
       phases[i] = t * Math.PI * 2 + rng() * 0.8;
-      speeds[i] = 0.32 + rng() * 0.58;
+      speeds[i] = 0.28 + rng() * 0.48;
       tangents[i * 3] = tang.x;
       tangents[i * 3 + 1] = tang.y;
       tangents[i * 3 + 2] = tang.z;
     } else {
-      // Three expressive Sumi-e cloud & ink-smoke puffs breaking softly from lower-left, lower-right, & upper-right limbs
-      const cluster = i % 10;
-      let anchorAngle: number;
-      let fanSpan: number;
-      if (cluster < 4) {
-        anchorAngle = -2.45; // Lower-left billowing wash puff (per reference art)
-        fanSpan = 0.88;
-      } else if (cluster < 7) {
-        anchorAngle = -0.82; // Lower-right ocean mist shelf
-        fanSpan = 0.92;
-      } else {
-        anchorAngle = cluster === 9 ? 2.28 : 0.48; // High corner ink vapor accents
-        fanSpan = 0.72;
-      }
-
-      const angle = anchorAngle + (rng() - 0.5) * fanSpan;
-      const puffRadial = Math.pow(rng(), 1.15);
-      const curlRadius = radius * (1.01 + puffRadial * 0.11);
+      // Soft painterly Sumi-e ink-vapor wash blots (large soft smoke puffs, NOT dark pepper specks!)
+      const anchorAngle = i % 2 === 0 ? -2.42 : 0.46;
+      const angle = anchorAngle + (rng() - 0.5) * 0.62;
+      const curlRadius = radius * (1.03 + Math.pow(rng(), 1.2) * 0.12);
       pt.set(
         Math.cos(angle) * curlRadius,
         Math.sin(angle) * curlRadius * 0.94,
-        (rng() - 0.5) * radius * 0.48
+        (rng() - 0.5) * radius * 0.36
       );
       if (pt.length() > maxAllowedRadius) {
         pt.setLength(maxAllowedRadius);
@@ -616,13 +601,13 @@ export function buildInkCalligraphySplashes(
       positions[i * 3 + 1] = pt.y;
       positions[i * 3 + 2] = pt.z;
 
-      const shade = 0.22 + rng() * 0.26;
+      const shade = 0.38 + rng() * 0.22;
       colors[i * 3] = shade + 0.008;
       colors[i * 3 + 1] = shade + 0.004;
       colors[i * 3 + 2] = shade - 0.004;
-      sizes[i] = 1.45 + rng() * 1.75;
+      sizes[i] = 7.4 + rng() * 4.8; // Renders via multi-lobe wash blot path (vSize > 6.8)
       phases[i] = rng() * Math.PI * 2;
-      speeds[i] = 0.18 + rng() * 0.34;
+      speeds[i] = 0.16 + rng() * 0.28;
       tangents[i * 3] = Math.cos(angle + Math.PI * 0.5) * 0.75;
       tangents[i * 3 + 1] = Math.sin(angle + Math.PI * 0.5) * 0.75;
       tangents[i * 3 + 2] = 0.22;
@@ -772,12 +757,12 @@ export function buildArcData(
       const start = latLngToVector3(
         from.coordinates.lat,
         from.coordinates.lng,
-        radius * 1.01
+        radius * 1.032
       );
       const end = latLngToVector3(
         to.coordinates.lat,
         to.coordinates.lng,
-        radius * 1.01
+        radius * 1.032
       );
       const dist = start.distanceTo(end);
       const lift = radius * (0.08 + Math.min(0.36, dist * 0.2));
@@ -858,7 +843,6 @@ export function buildProceduralBaseLandGrid(): Uint8Array {
     bufA[i] = atlas[i] > 0 ? 255 : 0;
   }
 
-  // Two separable [1, 2, 1]/4 blur passes: wraps horizontally across +/-180 deg, clamps at poles
   for (let pass = 0; pass < 2; pass += 1) {
     for (let r = 0; r < ATLAS_HEIGHT; r += 1) {
       const rowOff = r * ATLAS_WIDTH;
@@ -886,9 +870,6 @@ export function buildProceduralBaseLandGrid(): Uint8Array {
   return grid;
 }
 
-/**
- * Packs the procedural base landmass grid into RGBA bytes for THREE.DataTexture (flipY = true).
- */
 export function buildBaseLandTextureData(): Uint8Array {
   const grid = buildProceduralBaseLandGrid();
   const rgba = new Uint8Array(grid.length * 4);
@@ -923,6 +904,19 @@ export interface RouteASumiParticleData {
   colors: Float32Array;
   sizes: Float32Array;
   phases: Float32Array;
+  kinds: Float32Array;
+  count: number;
+}
+
+export interface OceanCurrentParticleData {
+  positions: Float32Array;
+  p0s: Float32Array;
+  p1s: Float32Array;
+  p2s: Float32Array;
+  colors: Float32Array;
+  sizes: Float32Array;
+  phases: Float32Array;
+  speeds: Float32Array;
   count: number;
 }
 
@@ -966,11 +960,6 @@ function catmullRomVec3OnSphere(
   return out.normalize();
 }
 
-/**
- * Builds zero-crossing, Catmull-Rom smoothed 13-station 3D spherical mountain streamlines
- * (`高古游丝 / 细披麻长皴`). Every station is anchored directly onto the curved 3D sphere
- * so lines flow gracefully along real tectonic spines and never detach or cross into asterisks.
- */
 export function buildRouteARidgeStrokes(
   maxInstances = SUMI_RIDGE_STROKE_COUNT,
   radius = 1.18
@@ -984,7 +973,7 @@ export function buildRouteARidgeStrokes(
   const count = Math.max(1, Math.min(totalAvailable, maxInstances));
 
   const waypointsCount = 7;
-  const subdiv = 2; // 6 segments * 2 = 12 intervals -> 13 smooth stations per stroke
+  const subdiv = 2;
   const stations = (waypointsCount - 1) * subdiv + 1;
   const vertsPerStroke = stations * 2;
   const trisPerStroke = (stations - 1) * 2;
@@ -1015,13 +1004,12 @@ export function buildRouteARidgeStrokes(
     for (let k = 0; k < waypointsCount; k += 1) {
       const lat = raw[off + k * 2] / 320.0;
       const lng = raw[off + k * 2 + 1] / 90.0;
-      const v = latLngToVector3(lat, lng, 1.0);
-      wpVecs[k].copy(v).normalize();
+      wpVecs[k].copy(latLngToVector3(lat, lng, 1.0)).normalize();
     }
 
     const elev = Math.max(0.05, Math.min(1.0, raw[off + 14] / 30000.0));
     const wScale = Math.max(0.5, Math.min(1.6, raw[off + 15] / 10000.0));
-    const tone = Math.max(0.12, Math.min(0.45, raw[off + 16] / 30000.0));
+    const tone = Math.max(0.06, Math.min(0.45, raw[off + 16] / 30000.0));
     const seed = rng() * Math.PI * 2;
 
     for (let seg = 0; seg < waypointsCount - 1; seg += 1) {
@@ -1033,9 +1021,7 @@ export function buildRouteARidgeStrokes(
       for (let sub = 0; sub <= sMax; sub += 1) {
         const stIdx = seg * subdiv + sub;
         catmullRomVec3OnSphere(p0, p1, p2, p3, sub / subdiv, stNormals[stIdx]);
-        const t = stIdx / (stations - 1);
-        const crestEnv = 0.35 + 0.65 * Math.sin(Math.PI * t);
-        const rStation = radius * (1.0014 + elev * 0.0105 * crestEnv);
+        const rStation = radius * (1.013 + Math.pow(elev, 1.1) * 0.054);
         stPoints[stIdx].copy(stNormals[stIdx]).multiplyScalar(rStation);
       }
     }
@@ -1053,7 +1039,6 @@ export function buildRouteARidgeStrokes(
       const prevPt = stPoints[Math.max(0, s - 1)];
       const nextPt = stPoints[Math.min(stations - 1, s + 1)];
       dirTmp.subVectors(nextPt, prevPt);
-      // Project strictly orthogonal to station sphere normal
       const nDot = dirTmp.dot(stNormals[s]);
       dirTmp.addScaledVector(stNormals[s], -nDot);
       if (dirTmp.lengthSq() < 1e-10) {
@@ -1073,18 +1058,14 @@ export function buildRouteARidgeStrokes(
         positions[vIdx * 3] = stPoints[s].x;
         positions[vIdx * 3 + 1] = stPoints[s].y;
         positions[vIdx * 3 + 2] = stPoints[s].z;
-
         vertexNormals[vIdx * 3] = stNormals[s].x;
         vertexNormals[vIdx * 3 + 1] = stNormals[s].y;
         vertexNormals[vIdx * 3 + 2] = stNormals[s].z;
-
         curveDirs[vIdx * 3] = dirTmp.x;
         curveDirs[vIdx * 3 + 1] = dirTmp.y;
         curveDirs[vIdx * 3 + 2] = dirTmp.z;
-
         uvs[vIdx * 2] = t;
         uvs[vIdx * 2 + 1] = side;
-
         metas[vIdx * 4] = wScale;
         metas[vIdx * 4 + 1] = elev;
         metas[vIdx * 4 + 2] = tone;
@@ -1123,8 +1104,10 @@ export function buildRouteARidgeStrokes(
 }
 
 /**
- * Builds curated dark pine-soot Dian-Tai (点苔 / 墨砂) archipelago & mountain-crest particles
- * (strictly deep monochrome Jiao-Mo/Nong-Mo so zero white dandruff speckles ever appear).
+ * Builds 3-Stratum 3D-Elevation-Matched Clustered Sumi-e Particles:
+ * - kind 0: Clustered wind-swept coastal headland & archipelago mother-child droplets
+ * - kind 1: Elevated 3D mountain-crest Dian-Tai accents + floating mountain-mist vapor puffs
+ * - kind 2: Volumetric ascending golden-ivory metropolitan & 6-hub starlight embers
  */
 export function buildRouteASumiParticles(
   maxParticles = SUMI_INK_PARTICLE_COUNT,
@@ -1140,19 +1123,20 @@ export function buildRouteASumiParticles(
   const colors = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
+  const kinds = new Float32Array(count);
   const rng = mulberry32(20261229);
 
-  const stride = Math.max(1, Math.floor(totalAvailable / count));
   for (let i = 0; i < count; i += 1) {
-    const srcIdx = Math.min(totalAvailable - 1, i * stride);
+    const srcIdx = Math.min(totalAvailable - 1, Math.floor((i * totalAvailable) / count));
     const off = srcIdx * 5;
     const lat = raw[off] / 320.0;
     const lng = raw[off + 1] / 180.0;
     const ang = raw[off + 2] / 10000.0;
-    const elev = Math.max(0.01, Math.min(1.0, raw[off + 3] / 30000.0));
+    const totLift = Math.max(0.002, Math.min(0.135, raw[off + 3] / 250000.0));
     const packed = raw[off + 4];
-    const szNorm = Math.max(0.05, Math.min(1.0, ((packed >> 8) & 0xff) / 120.0));
-    const tnNorm = Math.max(0.035, Math.min(0.26, (packed & 0xff) / 200.0));
+    const kind = (packed >> 13) & 0x3;
+    const szNorm = Math.max(0.05, Math.min(1.0, ((packed >> 7) & 0x3f) / 63.0));
+    const tnNorm = Math.max(0.03, Math.min(1.0, (packed & 0x7f) / 127.0));
 
     const rLat = lat * DEG2RAD;
     const rLng = lng * DEG2RAD;
@@ -1181,7 +1165,7 @@ export function buildRouteASumiParticles(
     ty /= tLen;
     tz /= tLen;
 
-    const rElev = radius * (1.002 + elev * 0.052);
+    const rElev = radius * (1.0 + totLift);
     positions[i * 3] = nx * rElev;
     positions[i * 3 + 1] = ny * rElev;
     positions[i * 3 + 2] = nz * rElev;
@@ -1194,14 +1178,214 @@ export function buildRouteASumiParticles(
     tangents[i * 3 + 1] = ty;
     tangents[i * 3 + 2] = tz;
 
-    // Pure deep Song pine-soot monochrome (Jiao-Mo / Nong-Mo in [0.11..0.30], |R - B| < 0.015)
-    colors[i * 3] = tnNorm + 0.006;
-    colors[i * 3 + 1] = tnNorm + 0.002;
-    colors[i * 3 + 2] = Math.max(0.03, tnNorm - 0.003);
-
-    sizes[i] = 1.15 + szNorm * 3.10;
+    kinds[i] = kind;
+    if (kind === 2) {
+      // Warm luminous golden-ivory rising metropolitan starlight ember (#FCEAA6 -> #F2BA56)
+      colors[i * 3] = 0.96 + 0.035 * tnNorm;
+      colors[i * 3 + 1] = 0.78 + 0.16 * tnNorm;
+      colors[i * 3 + 2] = 0.40 + 0.36 * tnNorm;
+      sizes[i] = 1.85 + szNorm * 2.75;
+    } else if (kind === 1 && tnNorm > 0.30) {
+      // Soft charcoal-mist mountain vapor mote hovering above 3D mountain peaks (monochrome <= 0.30)
+      const mistTone = 0.255 + (tnNorm - 0.30) * 0.14;
+      colors[i * 3] = Math.min(0.295, mistTone + 0.005);
+      colors[i * 3 + 1] = Math.min(0.292, mistTone + 0.002);
+      colors[i * 3 + 2] = Math.max(0.03, mistTone - 0.004);
+      sizes[i] = 4.6 + szNorm * 2.6;
+    } else {
+      const inkTone = Math.min(0.26, tnNorm);
+      colors[i * 3] = inkTone + 0.005;
+      colors[i * 3 + 1] = inkTone + 0.002;
+      colors[i * 3 + 2] = Math.max(0.03, inkTone - 0.003);
+      sizes[i] = kind === 1 ? 1.35 + szNorm * 2.25 : 1.25 + szNorm * 3.15;
+    }
     phases[i] = rng() * Math.PI * 2;
   }
 
-  return { positions, normals, tangents, colors, sizes, phases, count };
+  return { positions, normals, tangents, colors, sizes, phases, kinds, count };
+}
+
+/**
+ * Builds coast-hugging Bezier ocean-current comet droplets (Kuroshio, South China Sea, Indian & Atlantic Gyres).
+ * Placed safely at 1.0068R above exact sea level (1.0000R) so zero droplets are occluded by earthMesh!
+ */
+export function buildOceanCurrentParticles(
+  maxArcs = SUMI_OCEAN_ARC_COUNT,
+  particlesPerArc = 3,
+  radius = 1.18
+): OceanCurrentParticleData {
+  const raw = decodeInt16Base64(SUMI_OCEAN_ARC_B64);
+  const totalArcs = Math.min(SUMI_OCEAN_ARC_COUNT, Math.floor(raw.length / 7));
+  const arcCount = Math.max(1, Math.min(totalArcs, maxArcs));
+  const perArc = Math.max(1, particlesPerArc);
+  const count = arcCount * perArc;
+
+  const positions = new Float32Array(count * 3);
+  const p0s = new Float32Array(count * 3);
+  const p1s = new Float32Array(count * 3);
+  const p2s = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const sizes = new Float32Array(count);
+  const phases = new Float32Array(count);
+  const speeds = new Float32Array(count);
+
+  const rng = mulberry32(20261231);
+  const rOcean = radius * 1.0068;
+
+  for (let a = 0; a < arcCount; a += 1) {
+    const srcIdx = Math.min(totalArcs - 1, Math.floor((a * totalArcs) / arcCount));
+    const off = srcIdx * 7;
+    const v0 = latLngToVector3(raw[off] / 320.0, raw[off + 1] / 90.0, rOcean);
+    const v1 = latLngToVector3(raw[off + 2] / 320.0, raw[off + 3] / 90.0, rOcean);
+    const v2 = latLngToVector3(raw[off + 4] / 320.0, raw[off + 5] / 90.0, rOcean);
+    const spNorm = Math.max(0.2, Math.min(1.0, raw[off + 6] / 30000.0));
+
+    for (let s = 0; s < perArc; s += 1) {
+      const idx = a * perArc + s;
+      positions[idx * 3] = v0.x;
+      positions[idx * 3 + 1] = v0.y;
+      positions[idx * 3 + 2] = v0.z;
+
+      p0s[idx * 3] = v0.x;
+      p0s[idx * 3 + 1] = v0.y;
+      p0s[idx * 3 + 2] = v0.z;
+
+      p1s[idx * 3] = v1.x;
+      p1s[idx * 3 + 1] = v1.y;
+      p1s[idx * 3 + 2] = v1.z;
+
+      p2s[idx * 3] = v2.x;
+      p2s[idx * 3 + 1] = v2.y;
+      p2s[idx * 3 + 2] = v2.z;
+
+      // Dual Song Shui-Tu palette: gilded Kuroshio amber-foam glints (38%) + crisp celadon-pine water-ink droplets (62%)!
+      const isGoldGlint = rng() < 0.38;
+      if (isGoldGlint) {
+        colors[idx * 3] = 0.88;
+        colors[idx * 3 + 1] = 0.68;
+        colors[idx * 3 + 2] = 0.30;
+      } else {
+        const shade = rng() * 0.10;
+        colors[idx * 3] = 0.25 + shade;
+        colors[idx * 3 + 1] = 0.34 + shade;
+        colors[idx * 3 + 2] = 0.36 + shade;
+      }
+
+      sizes[idx] = 2.8 + rng() * 2.4;
+      phases[idx] = (s / perArc + rng() * 0.28) % 1.0;
+      speeds[idx] = (0.075 + spNorm * 0.135) * (0.85 + rng() * 0.30);
+    }
+  }
+
+  return { positions, p0s, p1s, p2s, colors, sizes, phases, speeds, count };
+}
+
+export interface OceanCurrentRibbonData {
+  positions: Float32Array;
+  normals: Float32Array;
+  curveDirs: Float32Array;
+  uvs: Float32Array;
+  metas: Float32Array; // (speed, phase, tone, width)
+  indices: Uint32Array;
+  count: number;
+}
+
+/**
+ * Builds 820 sweeping coast-hugging 11-station curved 3D ocean-current silk ribbons at 1.0058R.
+ * Renders unmistakable Song Shui-Tu Kuroshio, South China Sea, Gulf Stream & Gyre water-silk streamlines!
+ */
+export function buildOceanCurrentRibbons(
+  maxArcs = SUMI_OCEAN_ARC_COUNT,
+  radius = 1.18
+): OceanCurrentRibbonData {
+  const raw = decodeInt16Base64(SUMI_OCEAN_ARC_B64);
+  const totalArcs = Math.min(SUMI_OCEAN_ARC_COUNT, Math.floor(raw.length / 7));
+  const count = Math.max(1, Math.min(totalArcs, maxArcs));
+
+  const stations = 11;
+  const vertsPerArc = stations * 2;
+  const trisPerArc = (stations - 1) * 2;
+
+  const positions = new Float32Array(count * vertsPerArc * 3);
+  const normals = new Float32Array(count * vertsPerArc * 3);
+  const curveDirs = new Float32Array(count * vertsPerArc * 3);
+  const uvs = new Float32Array(count * vertsPerArc * 2);
+  const metas = new Float32Array(count * vertsPerArc * 4);
+  const indices = new Uint32Array(count * trisPerArc * 3);
+
+  const rng = mulberry32(20261220);
+  const rOcean = radius * 1.0058;
+  const stPts = Array.from({ length: stations }, () => new THREE.Vector3());
+  const stNms = Array.from({ length: stations }, () => new THREE.Vector3());
+  const dirTmp = new THREE.Vector3();
+
+  for (let a = 0; a < count; a += 1) {
+    const srcIdx = Math.min(totalArcs - 1, Math.floor((a * totalArcs) / count));
+    const off = srcIdx * 7;
+    const v0 = latLngToVector3(raw[off] / 320.0, raw[off + 1] / 90.0, 1.0);
+    const v1 = latLngToVector3(raw[off + 2] / 320.0, raw[off + 3] / 90.0, 1.0);
+    const v2 = latLngToVector3(raw[off + 4] / 320.0, raw[off + 5] / 90.0, 1.0);
+    const spNorm = Math.max(0.2, Math.min(1.0, raw[off + 6] / 30000.0));
+
+    const speed = (0.10 + spNorm * 0.16) * (0.85 + rng() * 0.30);
+    const phase = rng();
+    const isWarmCurrent = rng() < 0.28;
+    const tone = isWarmCurrent ? 1.0 : 0.0;
+    const wScale = 0.80 + rng() * 0.65;
+
+    for (let s = 0; s < stations; s += 1) {
+      const t = s / (stations - 1);
+      const omt = 1.0 - t;
+      stNms[s].set(
+        omt * omt * v0.x + 2 * omt * t * v1.x + t * t * v2.x,
+        omt * omt * v0.y + 2 * omt * t * v1.y + t * t * v2.y,
+        omt * omt * v0.z + 2 * omt * t * v1.z + t * t * v2.z
+      ).normalize();
+      stPts[s].copy(stNms[s]).multiplyScalar(rOcean);
+    }
+
+    const vBase = a * vertsPerArc;
+    for (let s = 0; s < stations; s += 1) {
+      dirTmp.subVectors(stPts[Math.min(stations - 1, s + 1)], stPts[Math.max(0, s - 1)]);
+      dirTmp.addScaledVector(stNms[s], -dirTmp.dot(stNms[s]));
+      if (dirTmp.lengthSq() < 1e-10) dirTmp.set(-stNms[s].z, 0, stNms[s].x);
+      dirTmp.normalize();
+
+      const t = s / (stations - 1);
+      for (let side = 0; side < 2; side += 1) {
+        const vIdx = vBase + s * 2 + side;
+        positions[vIdx * 3] = stPts[s].x;
+        positions[vIdx * 3 + 1] = stPts[s].y;
+        positions[vIdx * 3 + 2] = stPts[s].z;
+        normals[vIdx * 3] = stNms[s].x;
+        normals[vIdx * 3 + 1] = stNms[s].y;
+        normals[vIdx * 3 + 2] = stNms[s].z;
+        curveDirs[vIdx * 3] = dirTmp.x;
+        curveDirs[vIdx * 3 + 1] = dirTmp.y;
+        curveDirs[vIdx * 3 + 2] = dirTmp.z;
+        uvs[vIdx * 2] = t;
+        uvs[vIdx * 2 + 1] = side;
+        metas[vIdx * 4] = speed;
+        metas[vIdx * 4 + 1] = phase;
+        metas[vIdx * 4 + 2] = tone;
+        metas[vIdx * 4 + 3] = wScale;
+      }
+
+      if (s < stations - 1) {
+        const iOff = (a * trisPerArc + s * 2) * 3;
+        const pA = vBase + s * 2;
+        const pB = pA + 1;
+        const pC = pA + 2;
+        const pD = pA + 3;
+        indices[iOff] = pA;
+        indices[iOff + 1] = pC;
+        indices[iOff + 2] = pB;
+        indices[iOff + 3] = pB;
+        indices[iOff + 4] = pC;
+        indices[iOff + 5] = pD;
+      }
+    }
+  }
+
+  return { positions, normals, curveDirs, uvs, metas, indices, count };
 }
