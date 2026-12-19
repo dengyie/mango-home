@@ -75,15 +75,20 @@ for (const token of forbidden) {
   }
 }
 
-// 4. Pure-Code Song-Dynasty Sumi-e Brushwork Earth & Zero-Washout Guardrails
+// 4. Song-Dynasty Painted Watercolor Atlas + Lossless Real-DEM 3D Mountain Relief Guardrails
 const bakeScript = path.join(ROOT_DIR, "scripts/bake-sumi-earth.py");
 if (!fs.existsSync(bakeScript)) {
-  console.error("[hygiene] Missing deterministic pure-code Sumi-e generator scripts/bake-sumi-earth.py");
+  console.error("[hygiene] Missing deterministic Sumi-e atlas compiler scripts/bake-sumi-earth.py");
   process.exit(1);
 }
 const watercolorAsset = path.join(ROOT_DIR, "public/textures/earth-sumi-watercolor.webp");
 if (!fs.existsSync(watercolorAsset) || fs.statSync(watercolorAsset).size < 100_000) {
   console.error("[hygiene] Missing or corrupted public/textures/earth-sumi-watercolor.webp");
+  process.exit(1);
+}
+const reliefAsset = path.join(ROOT_DIR, "public/textures/earth-sumi-relief.webp");
+if (!fs.existsSync(reliefAsset) || fs.statSync(reliefAsset).size < 100_000) {
+  console.error("[hygiene] Missing or corrupted lossless DEM relief public/textures/earth-sumi-relief.webp");
   process.exit(1);
 }
 const globeSceneSrc = fs.readFileSync(
@@ -93,8 +98,12 @@ const globeSceneSrc = fs.readFileSync(
 const earthFragMatch = globeSceneSrc.match(
   /const EARTH_SURFACE_FRAGMENT\s*=\s*\/\* glsl \*\/\s*`([\s\S]*?)`;/
 );
-if (!earthFragMatch || !earthFragMatch[1].includes("uWatercolorTex")) {
-  console.error("[hygiene] EARTH_SURFACE_FRAGMENT must sample pure-code Sumi-e uWatercolorTex.");
+if (
+  !earthFragMatch ||
+  !earthFragMatch[1].includes("uWatercolorTex") ||
+  !earthFragMatch[1].includes("uReliefTex")
+) {
+  console.error("[hygiene] EARTH_SURFACE_FRAGMENT must sample both uWatercolorTex and uReliefTex.");
   process.exit(1);
 }
 if (/mix\s*\(\s*landCol\s*,\s*paperCol/.test(earthFragMatch[1])) {
@@ -113,7 +122,6 @@ if (
   process.exit(1);
 }
 
-// Verify Route A 4-layer live screen-space Xuan-paper + 3D brush/particle architecture
 const ridgeDataAsset = path.join(ROOT_DIR, "src/components/globe/sumiRidgeData.ts");
 if (!fs.existsSync(ridgeDataAsset) || fs.statSync(ridgeDataAsset).size < 20_000) {
   console.error("[hygiene] Missing or corrupted src/components/globe/sumiRidgeData.ts");
@@ -141,11 +149,17 @@ if (
 
 const indexHtmlSrc = fs.readFileSync(path.join(ROOT_DIR, "index.html"), "utf8");
 const texUrlMatch = globeSceneSrc.match(/\/textures\/earth-sumi-watercolor\.webp(?:\?[^"']+)?/);
-if (!texUrlMatch || !indexHtmlSrc.includes(texUrlMatch[0])) {
-  console.error("[hygiene] index.html preload href must match LivingAtlasScene.tsx earth-sumi-watercolor.webp versioned URL.");
+const reliefUrlMatch = globeSceneSrc.match(/\/textures\/earth-sumi-relief\.webp(?:\?[^"']+)?/);
+if (
+  !texUrlMatch ||
+  !indexHtmlSrc.includes(texUrlMatch[0]) ||
+  !reliefUrlMatch ||
+  !indexHtmlSrc.includes(reliefUrlMatch[0])
+) {
+  console.error("[hygiene] index.html preload hrefs must match LivingAtlasScene.tsx watercolor & relief versioned URLs.");
   process.exit(1);
 }
 
 console.log(
-  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, pure-code Sumi-e Earth invariants verified)`
+  `[hygiene] OK (${tsxFiles.length} tsx files checked, 0 [#hex], 0 emojis, 0 forbidden items, Song watercolor + real-DEM relief invariants verified)`
 );
